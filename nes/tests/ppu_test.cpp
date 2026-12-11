@@ -1,0 +1,219 @@
+#include "common/tests/test_util.h"
+#include "nes/core/ppu.h"
+#include "nes/tests/rom_builder.h"
+
+using namespace emu;
+using namespace emu::nes;
+
+namespace {
+
+struct Fixture {
+  std::unique_ptr<Cartridge> cart;
+  Ppu ppu;
+  explicit Fixture(bool vertical = false) {
+    auto rom = test::make_nrom({0xEA});
+    rom[6] = vertical ? 1 : 0;
+    std::string err;
+    cart = Cartridge::load(rom.data(), rom.size(), err);
+    ppu.attach(&cart->mapper());
+    ppu.power_on();
+  }
+  void tick(int n) {
+    for (int i = 0; i < n; ++i) ppu.tick();
+  }
+  void set_addr(u16 a) {
+    ppu.write_reg(6, a >> 8);
+    ppu.write_reg(6, a & 0xFF);
+  }
+};
+
+constexpr int kFrameDots = 341 * 262;
+
+}  // namespace
+
+int main(int, char**) {
+  // --- beam position and vblank flag timing ---
+  {
+    Fixture f;
+    CHECK_EQ(f.ppu.scanline(), 0);
+    CHECK_EQ(f.ppu.dot(), 0);
+    f.tick(341);
+    CHECK_EQ(f.ppu.scanline(), 1);
+    CHECK_EQ(f.ppu.dot(), 0);
+
+    Fixture g;
+    g.ppu.write_reg(0, 0x80);  // NMI enable
+    g.tick(241 * 341 + 1);     // dots up to and including (241,0)
+    CHECK(!g.ppu.nmi_line());
+    g.tick(1);                 // processes (241,1): flag set
+    CHECK(g.ppu.nmi_line());
+    CHECK_EQ(g.ppu.scanline(), 241);
+    CHECK_EQ(g.ppu.dot(), 2);
+
+    const u8 status = g.ppu.read_reg(2);  // reading clears the flag (and thus the NMI line)
+    CHECK_EQ(status & 0x80, 0x80);
+    CHECK(!g.ppu.nmi_line());
+    CHECK_EQ(g.ppu.read_reg(2) & 0x80, 0);
+  }
+
+  // --- vblank is cleared on the pre-render line; NMI needs the enable bit ---
+  {
+    Fixture f;
+    f.tick(241 * 341 + 2);
+    CHECK(!f.ppu.nmi_line());       // flag set, but NMI disabled
+    f.ppu.write_reg(0, 0x80);       // enabling NMI during vblank raises the line at once
+    CHECK(f.ppu.nmi_line());
+    f.ppu.write_reg(0, 0x00);
+    CHECK(!f.ppu.nmi_line());
+    f.ppu.write_reg(0, 0x80);
+    f.tick(261 * 341 + 1 - (241 * 341 + 2));  // up to, not including, (261,1)
+    CHECK(f.ppu.nmi_line());
+    f.tick(1);                                 // (261,1) clears it
+    CHECK(!f.ppu.nmi_line());
+  }
+
+  // --- frame length: 89342 dots; odd frames lose one dot while rendering ---
+  {
+    Fixture f;
+    int ticks = 0;
+    auto frame_len = [&] {
+      const u64 start = f.ppu.frame();
+      ticks = 0;
+      while (f.ppu.frame() == start) {
+        f.ppu.tick();
+        ++ticks;
+      }
+      return ticks;
+    };
+    CHECK_EQ(frame_len(), kFrameDots);  // frame 0, rendering off
+    CHECK_EQ(frame_len(), kFrameDots);  // frame 1, rendering off: no skip
+    f.ppu.write_reg(1, 0x08);           // background on
+    CHECK_EQ(f.ppu.frame() & 1, 0);
+    CHECK_EQ(frame_len(), kFrameDots);      // frame 2 (even)
+    CHECK_EQ(frame_len(), kFrameDots - 1);  // frame 3 (odd): one dot skipped
+    CHECK_EQ(frame_len(), kFrameDots);      // frame 4
+  }
+
+  // --- $2006/$2007: auto-increment and the read buffer ---
+  {
+    Fixture f;
+    f.set_addr(0x2000);
+    f.ppu.write_reg(7, 0xAB);
+    f.ppu.write_reg(7, 0xCD);
+    f.set_addr(0x2000);
+    CHECK_EQ(f.ppu.read_reg(7), 0x00);  // first read returns the stale buffer
+    CHECK_EQ(f.ppu.read_reg(7), 0xAB);
+    CHECK_EQ(f.ppu.read_reg(7), 0xCD);
+
+    f.ppu.write_reg(0, 0x04);  // +32 increment
+    f.set_addr(0x2000);
+    f.ppu.write_reg(7, 1);
+    f.ppu.write_reg(7, 2);
+    f.ppu.write_reg(0, 0x00);
+    f.set_addr(0x2020);
+    f.ppu.read_reg(7);
+    CHECK_EQ(f.ppu.read_reg(7), 2);
+  }
+
+  // --- the write toggle is shared and reset by reading $2002 ---
+  {
+    Fixture f;
+    f.ppu.write_reg(6, 0x21);  // stray first write
+    f.ppu.read_reg(2);         // resets the toggle
+    f.set_addr(0x2000);
+    f.ppu.write_reg(7, 0x77);
+    f.set_addr(0x2000);
+    f.ppu.read_reg(7);
+    CHECK_EQ(f.ppu.read_reg(7), 0x77);
+    f.set_addr(0x2100);
+    f.ppu.read_reg(7);
+    CHECK_EQ(f.ppu.read_reg(7), 0x00);
+  }
+
+  // --- palette: unbuffered reads, $3F10 mirrors $3F00, 6-bit values ---
+  {
+    Fixture f;
+    f.set_addr(0x3F00);
+    f.ppu.write_reg(7, 0x21);
+    f.set_addr(0x3F10);
+    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x21);
+    f.set_addr(0x3F10);
+    f.ppu.write_reg(7, 0x0F);
+    f.set_addr(0x3F00);
+    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x0F);
+    f.set_addr(0x3F01);
+    f.ppu.write_reg(7, 0xFF);
+    f.set_addr(0x3F01);
+    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x3F);
+  }
+
+  // --- nametable mirroring follows the cartridge ---
+  {
+    Fixture h(false);  // horizontal: $2000 == $2400, $2800 == $2C00
+    h.set_addr(0x2000);
+    h.ppu.write_reg(7, 0x55);
+    h.set_addr(0x2400);
+    h.ppu.read_reg(7);
+    CHECK_EQ(h.ppu.read_reg(7), 0x55);
+    h.set_addr(0x2800);
+    h.ppu.read_reg(7);
+    CHECK_EQ(h.ppu.read_reg(7), 0x00);
+
+    Fixture v(true);  // vertical: $2000 == $2800
+    v.set_addr(0x2000);
+    v.ppu.write_reg(7, 0x66);
+    v.set_addr(0x2800);
+    v.ppu.read_reg(7);
+    CHECK_EQ(v.ppu.read_reg(7), 0x66);
+    v.set_addr(0x2400);
+    v.ppu.read_reg(7);
+    CHECK_EQ(v.ppu.read_reg(7), 0x00);
+  }
+
+  // --- CHR RAM through $2007 reaches the cartridge ---
+  {
+    Fixture f;  // make_nrom uses 8 KB CHR *ROM*: writes must be ignored
+    f.set_addr(0x0010);
+    f.ppu.write_reg(7, 0x99);
+    f.set_addr(0x0010);
+    f.ppu.read_reg(7);
+    CHECK_EQ(f.ppu.read_reg(7), 0x00);
+  }
+
+  // --- OAM ---
+  {
+    Fixture f;
+    f.ppu.write_reg(3, 0x10);
+    f.ppu.write_reg(4, 1);
+    f.ppu.write_reg(4, 2);
+    f.ppu.write_reg(4, 0xFF);
+    CHECK_EQ(f.ppu.oam()[0x10], 1);
+    CHECK_EQ(f.ppu.oam()[0x12], 0xFF);
+    f.ppu.write_reg(3, 0x12);
+    CHECK_EQ(f.ppu.read_reg(4), 0xE3);  // attribute byte: bits 2-4 read as 0
+  }
+
+  // --- save state round trip ---
+  {
+    Fixture f;
+    f.set_addr(0x2000);
+    f.ppu.write_reg(7, 0x42);
+    f.tick(1000);
+    std::vector<u8> buf;
+    {
+      Archive ar(buf, Archive::Mode::Save);
+      f.ppu.serialize(ar);
+    }
+    Fixture g;
+    Archive ar(buf, Archive::Mode::Load);
+    g.ppu.serialize(ar);
+    CHECK(ar.ok());
+    CHECK_EQ(ar.remaining(), 0);
+    CHECK_EQ(g.ppu.scanline(), f.ppu.scanline());
+    CHECK_EQ(g.ppu.dot(), f.ppu.dot());
+    g.set_addr(0x2000);
+    g.ppu.read_reg(7);
+    CHECK_EQ(g.ppu.read_reg(7), 0x42);
+  }
+  return test_exit_code("ppu_test");
+}

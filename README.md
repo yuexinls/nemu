@@ -1,0 +1,3 @@
+# Nemu
+
+The emulators themselves are like 95% vibe-slopped, since I barely know shit when it comes to retro console architecture and emulation as a whole...

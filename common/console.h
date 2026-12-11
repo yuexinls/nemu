@@ -1,0 +1,43 @@
+#pragma once
+// The interface every console core exposes to frontends and test harnesses.
+// Keeping it identical across consoles means one frontend, one regression
+// runner and one save-state mechanism serve the whole series.
+#include <string>
+#include <vector>
+
+#include "common/types.h"
+
+namespace emu {
+
+struct VideoFrame {
+  const u32* pixels = nullptr;  // 0x00RRGGBB, row-major, no padding
+  int width = 0;
+  int height = 0;
+};
+
+class Console {
+ public:
+  virtual ~Console() = default;
+
+  virtual const char* name() const = 0;
+
+  // Parses the image and power-cycles the machine. On failure returns false
+  // and fills `error`.
+  virtual bool load(const u8* data, size_t size, std::string& error) = 0;
+  virtual void reset() = 0;  // soft reset (the console's reset button)
+
+  virtual void run_frame() = 0;
+  virtual VideoFrame video() const = 0;
+
+  // Interleaved stereo s16. `max_frames` counts stereo pairs.
+  virtual int audio_sample_rate() const = 0;
+  virtual size_t drain_audio(s16* dst, size_t max_frames) = 0;
+
+  // Bitmask whose bit layout is documented per console.
+  virtual void set_input(int port, u32 buttons) = 0;
+
+  virtual void save_state(std::vector<u8>& out) = 0;
+  virtual bool load_state(const std::vector<u8>& in) = 0;
+};
+
+}  // namespace emu

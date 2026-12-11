@@ -1,0 +1,45 @@
+// Mapper 0 (NROM): no bank switching. 16 KB PRG is mirrored into both halves
+// of $8000-$FFFF; 32 KB fills it. CHR is 8 KB ROM or RAM.
+#include "nes/core/mapper.h"
+
+namespace emu::nes {
+
+namespace {
+
+class Nrom final : public Mapper {
+ public:
+  using Mapper::Mapper;
+  const char* name() const override { return "NROM"; }
+
+  bool cpu_peek(u16 addr, u8& value) const override {
+    if (addr >= 0x8000) {
+      value = cart_.prg_rom[(addr - 0x8000u) % cart_.prg_rom.size()];
+      return true;
+    }
+    if (addr >= 0x6000 && !cart_.prg_ram.empty()) {
+      value = cart_.prg_ram[(addr - 0x6000u) % cart_.prg_ram.size()];
+      return true;
+    }
+    return false;
+  }
+
+  void cpu_write(u16 addr, u8 value) override {
+    if (addr >= 0x6000 && addr < 0x8000 && !cart_.prg_ram.empty())
+      cart_.prg_ram[(addr - 0x6000u) % cart_.prg_ram.size()] = value;
+  }
+
+  u8 ppu_read(u16 addr) override {
+    const auto& chr = cart_.chr_rom.empty() ? cart_.chr_ram : cart_.chr_rom;
+    return chr.empty() ? 0 : chr[addr % chr.size()];
+  }
+
+  void ppu_write(u16 addr, u8 value) override {
+    if (cart_.chr_rom.empty() && !cart_.chr_ram.empty()) cart_.chr_ram[addr % cart_.chr_ram.size()] = value;
+  }
+};
+
+}  // namespace
+
+std::unique_ptr<Mapper> make_nrom(CartData& cart) { return std::make_unique<Nrom>(cart); }
+
+}  // namespace emu::nes

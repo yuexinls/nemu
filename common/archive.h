@@ -1,0 +1,71 @@
+#pragma once
+// One-function-per-component serialization.
+//
+// Each component implements `void serialize(Archive&)` and calls ar.io() on
+// every field. The same code path saves and loads, so the two can never drift
+// apart. Data is stored in host byte order: save states are not portable
+// across architectures (fine for this project; revisit if that changes).
+#include <cstring>
+#include <type_traits>
+#include <vector>
+
+#include "common/types.h"
+
+namespace emu {
+
+class Archive {
+ public:
+  enum class Mode { Save, Load };
+
+  Archive(std::vector<u8>& buffer, Mode mode) : buf_(buffer), mode_(mode) {}
+
+  bool saving() const { return mode_ == Mode::Save; }
+  bool loading() const { return mode_ == Mode::Load; }
+  // False once a load ran out of data or hit an invalid size.
+  bool ok() const { return ok_; }
+  size_t remaining() const { return buf_.size() - pos_; }
+
+  void bytes(void* data, size_t n) {
+    if (saving()) {
+      const u8* p = static_cast<const u8*>(data);
+      buf_.insert(buf_.end(), p, p + n);
+      return;
+    }
+    if (!ok_ || n > remaining()) {
+      ok_ = false;
+      std::memset(data, 0, n);
+      return;
+    }
+    std::memcpy(data, buf_.data() + pos_, n);
+    pos_ += n;
+  }
+
+  // Integers, bools, enums, std::array of those, plain structs...
+  template <class T>
+    requires std::is_trivially_copyable_v<T>
+  void io(T& value) {
+    bytes(&value, sizeof(T));
+  }
+
+  // Length-prefixed byte vector.
+  void io(std::vector<u8>& v) {
+    u32 n = static_cast<u32>(v.size());
+    io(n);
+    if (loading()) {
+      if (!ok_ || n > remaining()) {
+        ok_ = false;
+        return;
+      }
+      v.resize(n);
+    }
+    bytes(v.data(), n);
+  }
+
+ private:
+  std::vector<u8>& buf_;
+  Mode mode_;
+  size_t pos_ = 0;
+  bool ok_ = true;
+};
+
+}  // namespace emu
