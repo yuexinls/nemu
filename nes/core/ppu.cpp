@@ -1,5 +1,7 @@
 #include "nes/core/ppu.h"
 
+#include <algorithm>
+
 namespace emu::nes {
 
 void Ppu::power_on() {
@@ -9,11 +11,21 @@ void Ppu::power_on() {
   fine_x_ = 0;
   w_ = false;
   read_buffer_ = io_latch_ = oam_addr_ = 0;
+  suppress_vbl_ = false;
   oam_.fill(0);
   nametable_.fill(0);
   palette_.fill(0);
   scanline_ = dot_ = 0;
   frame_ = 0;
+  dot_clock_ = 0;
+  latch_refresh_.fill(0);
+  bg_pattern_lo_ = bg_pattern_hi_ = bg_attr_lo_ = bg_attr_hi_ = 0;
+  nt_latch_ = at_latch_ = pt_lo_latch_ = pt_hi_latch_ = 0;
+  secondary_oam_.fill(0xFF);
+  sprite_count_ = 0;
+  sprite0_next_ = sprite0_line_ = false;
+  sprites_.fill(SpriteUnit{});
+  std::fill(framebuffer_.begin(), framebuffer_.end(), 0u);
 }
 
 void Ppu::reset() {
@@ -24,11 +36,62 @@ void Ppu::reset() {
   fine_x_ = 0;
 }
 
+namespace {
+
+constexpr u64 kLatchDecayDots = 3221591;  // 600 ms at 5.369318 MHz
+
+// The 2C02 generates NTSC video directly, so there is no single "true" RGB
+// palette; this is the widely used FCEUX/Nintendulator-style one. Choosing a
+// palette (and emphasis handling) is a presentation concern for the frontend.
+constexpr u32 kPalette[64] = {
+    0x545454, 0x001E74, 0x081090, 0x300088, 0x440064, 0x5C0030, 0x540400, 0x3C1800,
+    0x202A00, 0x083A00, 0x004000, 0x003C00, 0x00323C, 0x000000, 0x000000, 0x000000,
+    0x989698, 0x084CC4, 0x3032EC, 0x5C1EE4, 0x8814B0, 0xA01464, 0x982220, 0x783C00,
+    0x545A00, 0x287200, 0x087C00, 0x007628, 0x006678, 0x000000, 0x000000, 0x000000,
+    0xECEEEC, 0x4C9AEC, 0x787CEC, 0xB062EC, 0xE454EC, 0xEC58B4, 0xEC6A64, 0xD48820,
+    0xA0AA00, 0x74C400, 0x4CD020, 0x38CC6C, 0x38B4CC, 0x3C3C3C, 0x000000, 0x000000,
+    0xECEEEC, 0xA8CCEC, 0xBCBCEC, 0xD4B2EC, 0xECAEEC, 0xECAED4, 0xECB4B0, 0xE4C490,
+    0xCCD278, 0xB4DE78, 0xA8E290, 0x98E2B4, 0xA0D6E4, 0xA0A2A0, 0x000000, 0x000000};
+
+u8 reverse_bits(u8 b) {
+  b = static_cast<u8>((b & 0xF0) >> 4 | (b & 0x0F) << 4);
+  b = static_cast<u8>((b & 0xCC) >> 2 | (b & 0x33) << 2);
+  b = static_cast<u8>((b & 0xAA) >> 1 | (b & 0x55) << 1);
+  return b;
+}
+
+}  // namespace
+
+void Ppu::decay_latch() {
+  for (int i = 0; i < 8; ++i)
+    if ((io_latch_ >> i & 1) && dot_clock_ - latch_refresh_[i] > kLatchDecayDots)
+      io_latch_ &= static_cast<u8>(~(1 << i));
+}
+
+void Ppu::refresh_latch(u8 value, u8 mask) {
+  for (int i = 0; i < 8; ++i) {
+    if (!(mask >> i & 1)) continue;
+    if (value >> i & 1) {
+      io_latch_ |= static_cast<u8>(1 << i);
+      latch_refresh_[i] = dot_clock_;
+    } else {
+      io_latch_ &= static_cast<u8>(~(1 << i));
+    }
+  }
+}
+
 void Ppu::tick() {
+  ++dot_clock_;
   if (scanline_ == 241 && dot_ == 1) {
-    vblank_ = true;
+    if (!suppress_vbl_) vblank_ = true;
+    suppress_vbl_ = false;
   } else if (scanline_ == 261 && dot_ == 1) {
     vblank_ = sprite0_hit_ = sprite_overflow_ = false;
+  }
+
+  if (scanline_ < 240 || scanline_ == 261) {  // visible lines and the pre-render line
+    if (rendering_enabled()) render_pipeline();
+    if (scanline_ < 240 && dot_ >= 1 && dot_ <= 256) emit_pixel();
   }
 
   // On odd frames the pre-render line is one dot short while rendering is on.
@@ -42,6 +105,235 @@ void Ppu::tick() {
     if (++scanline_ == kLines) {
       scanline_ = 0;
       ++frame_;
+    }
+  }
+}
+
+u32 Ppu::palette_rgb(u8 color) { return kPalette[color & 0x3F]; }
+
+// ---- Rendering --------------------------------------------------------------
+
+void Ppu::increment_x() {
+  if ((v_ & 0x001F) == 31) {
+    v_ = static_cast<u16>((v_ & ~0x001F) ^ 0x0400);  // wrap into the next nametable
+  } else {
+    ++v_;
+  }
+}
+
+void Ppu::increment_y() {
+  if ((v_ & 0x7000) != 0x7000) {
+    v_ = static_cast<u16>(v_ + 0x1000);  // fine Y
+    return;
+  }
+  v_ &= ~0x7000;
+  unsigned y = (v_ & 0x03E0) >> 5;  // coarse Y
+  if (y == 29) {
+    y = 0;
+    v_ ^= 0x0800;  // wrap into the other vertical nametable
+  } else if (y == 31) {
+    y = 0;         // out-of-range rows wrap without switching nametable
+  } else {
+    ++y;
+  }
+  v_ = static_cast<u16>((v_ & ~0x03E0) | (y << 5));
+}
+
+void Ppu::shift_background() {
+  bg_pattern_lo_ = static_cast<u16>(bg_pattern_lo_ << 1);
+  bg_pattern_hi_ = static_cast<u16>(bg_pattern_hi_ << 1);
+  bg_attr_lo_ = static_cast<u16>(bg_attr_lo_ << 1);
+  bg_attr_hi_ = static_cast<u16>(bg_attr_hi_ << 1);
+}
+
+void Ppu::load_background() {
+  bg_pattern_lo_ = static_cast<u16>((bg_pattern_lo_ & 0xFF00) | pt_lo_latch_);
+  bg_pattern_hi_ = static_cast<u16>((bg_pattern_hi_ & 0xFF00) | pt_hi_latch_);
+  bg_attr_lo_ = static_cast<u16>((bg_attr_lo_ & 0xFF00) | ((at_latch_ & 1) ? 0xFF : 0x00));
+  bg_attr_hi_ = static_cast<u16>((bg_attr_hi_ & 0xFF00) | ((at_latch_ & 2) ? 0xFF : 0x00));
+}
+
+// Sprite evaluation for the *next* line: copy up to 8 sprites whose Y range
+// covers the current scanline into secondary OAM, and reproduce the hardware's
+// buggy overflow check once 8 have been found. (Done in one step at dot 65;
+// real hardware spreads it over dots 65-256, which only matters to code that
+// reads or writes OAM mid-line.)
+void Ppu::evaluate_sprites() {
+  const int height = (ctrl_ & 0x20) ? 16 : 8;
+  secondary_oam_.fill(0xFF);
+  sprite_count_ = 0;
+  sprite0_next_ = false;
+  int n = 0;
+  for (; n < 64 && sprite_count_ < 8; ++n) {
+    const int diff = scanline_ - oam_[n * 4];
+    if (diff < 0 || diff >= height) continue;
+    if (n == 0) sprite0_next_ = true;
+    for (int b = 0; b < 4; ++b) secondary_oam_[sprite_count_ * 4 + b] = oam_[n * 4 + b];
+    ++sprite_count_;
+  }
+  // Overflow: once the list is full the hardware keeps scanning, but advances
+  // the byte offset along with the sprite index, so it compares the wrong
+  // bytes (tile, attribute, X) as if they were Y coordinates.
+  int m = 0;
+  while (n < 64 && sprite_count_ == 8) {
+    const int diff = scanline_ - oam_[n * 4 + m];
+    if (diff >= 0 && diff < height) {
+      sprite_overflow_ = true;
+      break;
+    }
+    ++n;
+    m = (m + 1) & 3;
+  }
+}
+
+void Ppu::fetch_sprite(int slot) {
+  SpriteUnit& s = sprites_[slot];
+  const bool tall = (ctrl_ & 0x20) != 0;
+  if (slot >= sprite_count_) {
+    // Empty slot: the PPU still fetches (tile $FF) so the pattern-table
+    // address lines toggle exactly as on hardware; the result is ignored.
+    const u16 base = tall ? 0x1000 : ((ctrl_ & 0x08) ? 0x1000 : 0x0000);
+    vram_read(static_cast<u16>(base + 0xFF * 16));
+    vram_read(static_cast<u16>(base + 0xFF * 16 + 8));
+    s.active = false;
+    return;
+  }
+  const u8 y = secondary_oam_[slot * 4 + 0];
+  const u8 tile = secondary_oam_[slot * 4 + 1];
+  const u8 attr = secondary_oam_[slot * 4 + 2];
+  int row = scanline_ - y;
+  if (attr & 0x80) row = (tall ? 15 : 7) - row;  // vertical flip
+  u16 addr;
+  if (tall) {
+    addr = static_cast<u16>(((tile & 1) ? 0x1000 : 0x0000) + ((tile & 0xFE) + (row >= 8 ? 1 : 0)) * 16 + (row & 7));
+  } else {
+    addr = static_cast<u16>(((ctrl_ & 0x08) ? 0x1000 : 0x0000) + tile * 16 + row);
+  }
+  u8 lo = vram_read(addr);
+  u8 hi = vram_read(static_cast<u16>(addr + 8));
+  if (attr & 0x40) {  // horizontal flip: the shifters always shift left
+    lo = reverse_bits(lo);
+    hi = reverse_bits(hi);
+  }
+  s.lo = lo;
+  s.hi = hi;
+  s.attr = attr;
+  s.x = secondary_oam_[slot * 4 + 3];
+  s.active = true;
+}
+
+// One dot of fetching, shifting and scroll-register upkeep. Called on visible
+// lines and the pre-render line while rendering is enabled.
+void Ppu::render_pipeline() {
+  const int c = dot_;
+
+  if ((c >= 2 && c <= 257) || (c >= 322 && c <= 337)) shift_background();
+
+  if ((c >= 1 && c <= 256) || (c >= 321 && c <= 336)) {
+    switch ((c - 1) & 7) {
+      case 0:
+        load_background();
+        nt_latch_ = vram_read(static_cast<u16>(0x2000 | (v_ & 0x0FFF)));
+        break;
+      case 2: {
+        u8 at = vram_read(static_cast<u16>(0x23C0 | (v_ & 0x0C00) | ((v_ >> 4) & 0x38) | ((v_ >> 2) & 0x07)));
+        if (v_ & 0x40) at >>= 4;  // bottom half of the 32x32 attribute block
+        if (v_ & 0x02) at >>= 2;  // right half
+        at_latch_ = at & 3;
+        break;
+      }
+      case 4:
+        pt_lo_latch_ = vram_read(static_cast<u16>(((ctrl_ & 0x10) ? 0x1000 : 0) + nt_latch_ * 16 + ((v_ >> 12) & 7)));
+        break;
+      case 6:
+        pt_hi_latch_ = vram_read(static_cast<u16>(((ctrl_ & 0x10) ? 0x1000 : 0) + nt_latch_ * 16 + ((v_ >> 12) & 7) + 8));
+        break;
+      case 7:
+        increment_x();
+        break;
+    }
+  }
+
+  if (c == 256) increment_y();
+  if (c == 257) {
+    load_background();
+    v_ = static_cast<u16>((v_ & ~0x041F) | (t_ & 0x041F));  // horizontal bits t -> v
+  }
+  if (scanline_ == 261 && c >= 280 && c <= 304)
+    v_ = static_cast<u16>((v_ & ~0x7BE0) | (t_ & 0x7BE0));  // vertical bits t -> v
+
+  // Unused nametable fetches at the end of the line.
+  if (c == 338 || c == 340) nt_latch_ = vram_read(static_cast<u16>(0x2000 | (v_ & 0x0FFF)));
+
+  // Sprites
+  if (c == 1) {
+    secondary_oam_.fill(0xFF);  // dots 1-64 clear secondary OAM
+  } else if (c == 65) {
+    if (scanline_ < 240) evaluate_sprites();
+    else sprite_count_ = 0, sprite0_next_ = false;
+  }
+  if (c == 257) sprite0_line_ = sprite0_next_;  // this line's pixels are done: hand over to the next
+  if (c >= 257 && c <= 320 && ((c - 257) & 7) == 7) fetch_sprite((c - 257) >> 3);  // end of each 8-dot slot
+}
+
+void Ppu::emit_pixel() {
+  const int x = dot_ - 1;
+  const bool show_bg = (mask_ & 0x08) && (x >= 8 || (mask_ & 0x02));
+  const bool show_sp = (mask_ & 0x10) && (x >= 8 || (mask_ & 0x04));
+
+  u8 bg_px = 0, bg_pal = 0;
+  if (show_bg) {
+    const u16 bit = static_cast<u16>(0x8000 >> fine_x_);
+    bg_px = static_cast<u8>(((bg_pattern_hi_ & bit) ? 2 : 0) | ((bg_pattern_lo_ & bit) ? 1 : 0));
+    bg_pal = static_cast<u8>(((bg_attr_hi_ & bit) ? 2 : 0) | ((bg_attr_lo_ & bit) ? 1 : 0));
+  }
+
+  u8 sp_px = 0, sp_pal = 0;
+  bool sp_behind = false, sp_is_zero = false;
+  if (mask_ & 0x10) {  // units keep shifting even where output is clipped
+    for (int i = 7; i >= 0; --i) {
+      SpriteUnit& s = sprites_[i];
+      if (!s.active || s.x != 0) continue;
+      const u8 px = static_cast<u8>(((s.hi & 0x80) ? 2 : 0) | ((s.lo & 0x80) ? 1 : 0));
+      if (px) {  // iterating from slot 7 down leaves the lowest slot as the winner
+        sp_px = px;
+        sp_pal = s.attr & 3;
+        sp_behind = (s.attr & 0x20) != 0;
+        sp_is_zero = (i == 0) && sprite0_line_;
+      }
+    }
+  }
+  if (!show_sp) sp_px = 0;
+
+  // Sprite 0 hit: both opaque, never at x = 255.
+  if (sp_is_zero && sp_px && bg_px && x != 255) sprite0_hit_ = true;
+
+  u8 index;  // palette RAM index
+  if (!bg_px && !sp_px) {
+    index = 0;
+    // With rendering off the backdrop is whatever v points at inside palette RAM.
+    if (!rendering_enabled() && (v_ & 0x3F00) == 0x3F00) index = static_cast<u8>(v_ & 0x1F);
+  } else if (!bg_px) {
+    index = static_cast<u8>(0x10 | (sp_pal << 2) | sp_px);
+  } else if (!sp_px) {
+    index = static_cast<u8>((bg_pal << 2) | bg_px);
+  } else {
+    index = sp_behind ? static_cast<u8>((bg_pal << 2) | bg_px) : static_cast<u8>(0x10 | (sp_pal << 2) | sp_px);
+  }
+  u8 color = palette_[palette_index(index)];
+  if (mask_ & 0x01) color &= 0x30;  // greyscale
+  framebuffer_[scanline_ * kWidth + x] = kPalette[color & 0x3F];
+
+  // Advance the sprite units after composing this pixel.
+  if (mask_ & 0x10) {
+    for (SpriteUnit& s : sprites_) {
+      if (!s.active) continue;
+      if (s.x > 0) {
+        --s.x;
+      } else {
+        s.lo = static_cast<u8>(s.lo << 1);
+        s.hi = static_cast<u8>(s.hi << 1);
+      }
     }
   }
 }
@@ -90,21 +382,23 @@ void Ppu::vram_write(u16 addr, u8 value) {
 // ---- CPU-visible registers ($2000-$2007) -----------------------------------
 
 u8 Ppu::read_reg(unsigned reg) {
+  decay_latch();
   switch (reg & 7) {
-    case 2: {  // PPUSTATUS
+    case 2: {  // PPUSTATUS: bits 7-5 come from the PPU, 4-0 from the decay latch
       const u8 value = static_cast<u8>((vblank_ ? 0x80 : 0) | (sprite0_hit_ ? 0x40 : 0) |
                                        (sprite_overflow_ ? 0x20 : 0) | (io_latch_ & 0x1F));
-      // TODO(Milestone 9): a read on the exact dot the flag is set suppresses
-      // the flag and the NMI (ppu_vbl_nmi tests).
+      // Reading one dot before the flag would be set reads it as clear and
+      // keeps it from being set at all this frame.
+      if (scanline_ == 241 && dot_ == 1) suppress_vbl_ = true;
       vblank_ = false;
       w_ = false;
-      io_latch_ = value;
+      refresh_latch(value, 0xE0);
       return value;
     }
-    case 4: {  // OAMDATA
+    case 4: {  // OAMDATA: every bit is driven by the PPU
       u8 value = oam_[oam_addr_];
       if ((oam_addr_ & 3) == 2) value &= 0xE3;  // attribute bits 2-4 do not exist
-      io_latch_ = value;
+      refresh_latch(value, 0xFF);
       return value;
     }
     case 7: {  // PPUDATA: reads below the palette are delayed by one read
@@ -113,21 +407,22 @@ u8 Ppu::read_reg(unsigned reg) {
       if (addr >= 0x3F00) {
         value = static_cast<u8>((palette_[palette_index(addr)] & 0x3F) | (io_latch_ & 0xC0));
         read_buffer_ = vram_read(static_cast<u16>(addr - 0x1000));  // nametable "under" the palette
+        refresh_latch(value, 0x3F);  // only the six palette bits are driven
       } else {
         value = read_buffer_;
         read_buffer_ = vram_read(addr);
+        refresh_latch(value, 0xFF);
       }
       v_ = static_cast<u16>((v_ + ((ctrl_ & 0x04) ? 32 : 1)) & 0x7FFF);
-      io_latch_ = value;
       return value;
     }
-    default:  // write-only registers read back the latch
+    default:  // write-only registers read back the (decaying) latch
       return io_latch_;
   }
 }
 
 void Ppu::write_reg(unsigned reg, u8 value) {
-  io_latch_ = value;
+  refresh_latch(value, 0xFF);
   switch (reg & 7) {
     case 0:  // PPUCTRL
       ctrl_ = value;
@@ -182,12 +477,29 @@ void Ppu::serialize(Archive& ar) {
   ar.io(read_buffer_);
   ar.io(io_latch_);
   ar.io(oam_addr_);
+  ar.io(suppress_vbl_);
   ar.io(oam_);
   ar.io(nametable_);
   ar.io(palette_);
   ar.io(scanline_);
   ar.io(dot_);
   ar.io(frame_);
+  ar.io(dot_clock_);
+  ar.io(latch_refresh_);
+  ar.io(bg_pattern_lo_);
+  ar.io(bg_pattern_hi_);
+  ar.io(bg_attr_lo_);
+  ar.io(bg_attr_hi_);
+  ar.io(nt_latch_);
+  ar.io(at_latch_);
+  ar.io(pt_lo_latch_);
+  ar.io(pt_hi_latch_);
+  ar.io(secondary_oam_);
+  ar.io(sprite_count_);
+  ar.io(sprite0_next_);
+  ar.io(sprite0_line_);
+  ar.io(sprites_);
+  // The framebuffer is derived output, not machine state: it is not saved.
 }
 
 }  // namespace emu::nes

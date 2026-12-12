@@ -7,7 +7,7 @@ constexpr u32 kStateMagic = 0x534E4552;  // "RENS"
 constexpr u32 kStateVersion = 2;
 }  // namespace
 
-Nes::Nes() : cpu_(bus_), framebuffer_(kWidth * kHeight, 0) {}
+Nes::Nes() : cpu_(bus_) {}
 
 bool Nes::load(const u8* data, size_t size, std::string& error) {
   auto cart = Cartridge::load(data, size, error);

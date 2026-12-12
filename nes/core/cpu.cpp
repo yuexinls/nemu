@@ -18,11 +18,11 @@ constexpr u16 make16(u8 lo, u8 hi) { return static_cast<u16>(lo | (hi << 8)); }
 // Bus access: one call == one CPU cycle
 // ---------------------------------------------------------------------------
 
-void Cpu::begin_cycle() {
+void Cpu::begin_cycle(bool is_write) {
   // Capture what a poll *at the end of the previous cycle* would have seen.
   poll_nmi_ = nmi_latched_;
   poll_irq_ = bus_.irq_line() && !flag(FlagI);
-  bus_.tick_begin();
+  bus_.tick_begin(is_write);
 }
 
 void Cpu::end_cycle() {
@@ -34,14 +34,14 @@ void Cpu::end_cycle() {
 }
 
 u8 Cpu::read(u16 addr) {
-  begin_cycle();
+  begin_cycle(false);
   const u8 value = bus_.read(addr);
   end_cycle();
   return value;
 }
 
 void Cpu::write(u16 addr, u8 value) {
-  begin_cycle();
+  begin_cycle(true);
   bus_.write(addr, value);
   end_cycle();
 }

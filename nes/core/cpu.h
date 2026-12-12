@@ -45,9 +45,9 @@ class Cpu {
   enum class Access { Read, Write, Rmw };
 
   // --- bus access: one call == one CPU cycle ---
-  void begin_cycle();  // capture the interrupt poll, start the bus cycle
+  void begin_cycle(bool is_write);  // capture the interrupt poll, start the bus cycle
   void end_cycle();    // finish the bus cycle, sample the NMI edge
-  void tick() { begin_cycle(); end_cycle(); }
+  void tick() { begin_cycle(false); end_cycle(); }
   u8 read(u16 addr);
   void write(u16 addr, u8 value);
   void push(u8 value) { write(static_cast<u16>(0x100 | r_.sp--), value); }

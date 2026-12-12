@@ -35,10 +35,13 @@ add_executable(nestest_runner nes/tests/nestest_runner.cpp)
 target_link_libraries(nestest_runner PRIVATE nes_core)
 add_test(NAME nestest_trace COMMAND nestest_runner ${NES_ROMS}/nestest.nes ${NES_ROMS}/nestest.log)
 
+add_executable(screen_runner nes/tests/screen_runner.cpp)
+target_link_libraries(screen_runner PRIVATE nes_core)
+
 add_executable(blargg_runner nes/tests/blargg_runner.cpp)
 target_link_libraries(blargg_runner PRIVATE nes_core)
 
-foreach(t nes/tests/cartridge_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/apu_test common/tests/archive_test)
+foreach(t nes/tests/cartridge_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test common/tests/archive_test)
   get_filename_component(name ${t} NAME)
   add_executable(${name} ${t}.cpp)
   target_link_libraries(${name} PRIVATE nes_core)
@@ -61,4 +64,30 @@ if(EXISTS ${NEMU_BLARGG_DIR}/01-basics.nes)
   endforeach()
 else()
   message(STATUS "blargg ROMs not found in ${NEMU_BLARGG_DIR}: skipping blargg_* tests")
+endif()
+
+# ---- blargg's PPU tests (second suite; same policy: ROMs are not redistributed) ----
+set(NEMU_BLARGG2_DIR ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms/blargg2 CACHE PATH "Folder with blargg's PPU test ROMs")
+# New-format ROMs report through $6000; the 2005-era ones print PASSED/FAILED on screen.
+set(BLARGG2_NEW_FORMAT
+  01-vbl_basics 02-vbl_set_time 03-vbl_clear_time 04-nmi_control
+  05-nmi_timing 06-suppression 07-nmi_on_timing 08-nmi_off_timing
+  09-even_odd_frames 10-even_odd_timing oam_read ppu_open_bus)
+set(BLARGG2_SCREEN_FORMAT
+  1.frame_basics 2.vbl_timing 3.even_odd_frames 4.vbl_clear_timing
+  5.nmi_suppression 6.nmi_disable 7.nmi_timing 01.basics
+  02.alignment 03.corners 04.flip 05.left_clip
+  06.right_edge 07.screen_bottom 08.double_height 09.timing_basics
+  10.timing_order 11.edge_timing)
+if(EXISTS ${NEMU_BLARGG2_DIR}/oam_read.nes)
+  foreach(rom ${BLARGG2_NEW_FORMAT})
+    add_test(NAME blargg2_${rom} COMMAND blargg_runner ${NEMU_BLARGG2_DIR}/${rom}.nes --quiet --max-seconds 60)
+    set_tests_properties(blargg2_${rom} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(rom ${BLARGG2_SCREEN_FORMAT})
+    add_test(NAME blargg2_${rom} COMMAND screen_runner ${NEMU_BLARGG2_DIR}/${rom}.nes --seconds 30)
+    set_tests_properties(blargg2_${rom} PROPERTIES TIMEOUT 300)
+  endforeach()
+else()
+  message(STATUS "blargg2 ROMs not found in ${NEMU_BLARGG2_DIR}: skipping blargg2_* tests")
 endif()

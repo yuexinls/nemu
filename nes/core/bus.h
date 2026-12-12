@@ -7,10 +7,6 @@
 #include "nes/core/mapper.h"
 #include "nes/core/ppu.h"
 
-#ifndef NEMU_PPU_DOTS_BEFORE
-#define NEMU_PPU_DOTS_BEFORE 2  // calibrated: only 2 passes both blargg NMI tests
-#endif
-
 namespace emu::nes {
 
 // The CPU's view of the machine: address decoding plus the clock. Every CPU
@@ -35,16 +31,21 @@ class Bus {
 
   // One CPU cycle is split around the bus access so that PPU/APU state seen by
   // the access, and the instant interrupt lines change, sit at a realistic
-  // point inside the cycle. kPpuDotsBeforeAccess is a calibrated constant (the
-  // CPU/PPU phase is not specified anywhere; see NOTES.md).
-  static constexpr int kPpuDotsBeforeAccess = NEMU_PPU_DOTS_BEFORE;
-  void tick_begin() {
+  // point inside the cycle. Reads and writes land at slightly different points
+  // of the cycle (a write one PPU dot later), as in hardware. The CPU/PPU phase
+  // is not documented anywhere; these two values are the only combination
+  // (of 36 tried) under which all of blargg's ppu_vbl_nmi, vbl_nmi_timing and
+  // cpu_interrupts_v2 ROMs pass. See NOTES.md before changing them.
+  static constexpr int kPpuDotsBeforeRead = 2;
+  static constexpr int kPpuDotsBeforeWrite = 3;
+  void tick_begin(bool is_write) {
     ++cycles_;
     apu_.tick();
-    for (int i = 0; i < kPpuDotsBeforeAccess; ++i) ppu_.tick();
+    dots_run_ = is_write ? kPpuDotsBeforeWrite : kPpuDotsBeforeRead;
+    for (int i = 0; i < dots_run_; ++i) ppu_.tick();
   }
   void tick_end() {
-    for (int i = kPpuDotsBeforeAccess; i < 3; ++i) ppu_.tick();
+    for (int i = dots_run_; i < 3; ++i) ppu_.tick();
   }
   u64 cycles() const { return cycles_; }
 
@@ -80,6 +81,7 @@ class Bus {
   u64 cycles_ = 0;
   bool nmi_external_ = false;
   u8 irq_mask_ = 0;
+  int dots_run_ = 0;  // PPU dots already run in the current CPU cycle
   bool dma_pending_ = false;
   u8 dma_page_ = 0;
   std::array<u8, 2> buttons_{};

@@ -193,6 +193,53 @@ int main(int, char**) {
     CHECK_EQ(f.ppu.read_reg(4), 0xE3);  // attribute byte: bits 2-4 read as 0
   }
 
+  // --- open-bus decay latch ---
+  {
+    Fixture f;
+    f.ppu.write_reg(0, 0xA5);
+    CHECK_EQ(f.ppu.read_reg(1), 0xA5);  // write-only registers read back the latch
+    CHECK_EQ(f.ppu.read_reg(5), 0xA5);
+    f.tick(3221591 / 2);
+    CHECK_EQ(f.ppu.read_reg(1), 0xA5);  // not yet decayed
+    f.tick(3221591 / 2 + 10);
+    CHECK_EQ(f.ppu.read_reg(1), 0x00);  // ~600 ms without a refresh: every set bit has decayed
+  }
+  {
+    Fixture f;  // a refresh restarts a bit's timer
+    f.ppu.write_reg(0, 0xFF);
+    f.tick(2000000);
+    f.ppu.write_reg(0, 0xFF);
+    f.tick(2000000);
+    CHECK_EQ(f.ppu.read_reg(1), 0xFF);  // 4M dots since the first write, but only 2M since the last
+    f.tick(1500000);
+    CHECK_EQ(f.ppu.read_reg(1), 0x00);
+  }
+  {
+    Fixture f;  // $2002 drives only bits 7-5; reading it refreshes just those
+    f.ppu.write_reg(0, 0xFF);
+    CHECK_EQ(f.ppu.read_reg(2), 0x1F);  // flags are clear: bits 4-0 come from the latch
+    CHECK_EQ(f.ppu.read_reg(1), 0x1F);  // bits 7-5 were refreshed with 0
+  }
+  {
+    Fixture f;  // $2007 reads of palette RAM drive only bits 5-0
+    f.set_addr(0x3F00);
+    f.ppu.write_reg(7, 0x15);
+    f.set_addr(0x3F00);        // (address writes also drive the latch, so set the latch last)
+    f.ppu.write_reg(0, 0xC0);  // latch = 11000000; $2000 writes leave v alone
+    CHECK_EQ(f.ppu.read_reg(7), 0xC0 | 0x15);  // bits 7-6 from the latch, 5-0 from palette RAM
+  }
+
+  {
+    Fixture f;  // a palette read refreshes bits 5-0 only, so bits 7-6 keep decaying on schedule
+    f.set_addr(0x3F00);
+    f.ppu.write_reg(0, 0xC0);          // latch = 11000000, refreshed now
+    f.tick(2000000);
+    f.ppu.read_reg(7);                 // palette read at t = 2M: must not refresh bits 7-6
+    CHECK_EQ(f.ppu.read_reg(1), 0xC0); // still alive (2M < 3.22M)
+    f.tick(1500000);                   // t = 3.5M since the write: decayed, unless wrongly refreshed
+    CHECK_EQ(f.ppu.read_reg(1), 0x00);
+  }
+
   // --- save state round trip ---
   {
     Fixture f;

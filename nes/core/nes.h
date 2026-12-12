@@ -22,7 +22,7 @@ class Nes final : public Console {
   bool load(const u8* data, size_t size, std::string& error) override;
   void reset() override;
   void run_frame() override;
-  VideoFrame video() const override { return {framebuffer_.data(), kWidth, kHeight}; }
+  VideoFrame video() const override { return {bus_.ppu().framebuffer(), kWidth, kHeight}; }
   int audio_sample_rate() const override { return 48000; }
   size_t drain_audio(s16*, size_t) override { return 0; }  // Milestone 8
   void set_input(int port, u32 buttons) override { bus_.set_buttons(port, buttons); }
@@ -42,7 +42,6 @@ class Nes final : public Console {
   Bus bus_;
   Cpu cpu_;
   std::unique_ptr<Cartridge> cart_;
-  std::vector<u32> framebuffer_;
 };
 
 }  // namespace emu::nes

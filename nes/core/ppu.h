@@ -1,14 +1,16 @@
 #pragma once
 #include <array>
+#include <vector>
 
 #include "common/archive.h"
 #include "nes/core/mapper.h"
 
 namespace emu::nes {
 
-// 2C02 PPU. Milestone 3 scope: exact dot timing (341 x 262, vblank flag, NMI
-// output, odd-frame skip) and the full CPU-visible register file with VRAM,
-// palette and OAM. There is no rendering yet (Milestone 4).
+// 2C02 PPU: dot-exact frame timing (341 x 262, vblank flag, NMI output,
+// odd-frame skip), the CPU-visible register file, and a per-dot rendering
+// pipeline (background fetches into shift registers, sprite evaluation and
+// fetch, priority mux, sprite-0 hit).
 class Ppu {
  public:
   static constexpr int kDotsPerLine = 341;
@@ -31,14 +33,34 @@ class Ppu {
   u64 frame() const { return frame_; }
 
   const std::array<u8, 256>& oam() const { return oam_; }
+  // 256x240, 0x00RRGGBB. Complete once scanline 239 has been processed.
+  const u32* framebuffer() const { return framebuffer_.data(); }
+  static u32 palette_rgb(u8 color) ;  // 6-bit master-palette index -> 0x00RRGGBB
+  static constexpr int kWidth = 256;
+  static constexpr int kHeight = 240;
+  // Side-effect-free view of nametable RAM ($2000-$2FFF), for debuggers and for
+  // reading the text that test ROMs print on screen.
+  u8 peek_nametable(u16 addr) const { return nametable_[nametable_index(addr)]; }
 
   void serialize(Archive& ar);
 
  private:
+  // rendering
+  void render_pipeline();
+  void emit_pixel();
+  void shift_background();
+  void load_background();
+  void increment_x();
+  void increment_y();
+  void evaluate_sprites();
+  void fetch_sprite(int slot);
+
   u8 vram_read(u16 addr);
   void vram_write(u16 addr, u8 value);
   u16 nametable_index(u16 addr) const;
   static unsigned palette_index(u16 addr);
+  void decay_latch();
+  void refresh_latch(u8 value, u8 mask);  // refresh the bits in `mask` with `value`
 
   Mapper* mapper_ = nullptr;
 
@@ -49,17 +71,40 @@ class Ppu {
   u8 fine_x_ = 0;
   bool w_ = false;     // first/second write toggle, shared by $2005 and $2006
   u8 read_buffer_ = 0;
-  u8 io_latch_ = 0;    // the PPU's open-bus latch (decay not modeled)
+  // The PPU's open-bus "decay register": every bit is refreshed individually and
+  // a bit not refreshed with a 1 for ~600 ms decays to 0.
+  u8 io_latch_ = 0;
+  std::array<u64, 8> latch_refresh_{};  // dot_clock_ value of each bit's last refresh with a 1
   u8 oam_addr_ = 0;
+  bool suppress_vbl_ = false;  // $2002 read one dot before VBL: the flag is never set this frame
 
   std::array<u8, 256> oam_{};
   std::array<u8, 4096> nametable_{};  // 2 KB mirrored by the mapper, or 4 KB four-screen
   std::array<u8, 32> palette_{};
 
+  // Background pipeline: 16-bit pattern/attribute shifters fed by 4 fetch latches.
+  u16 bg_pattern_lo_ = 0, bg_pattern_hi_ = 0;
+  u16 bg_attr_lo_ = 0, bg_attr_hi_ = 0;
+  u8 nt_latch_ = 0, at_latch_ = 0, pt_lo_latch_ = 0, pt_hi_latch_ = 0;
+
+  // Sprites: secondary OAM for the next line, and 8 output units for this one.
+  std::array<u8, 32> secondary_oam_{};
+  u8 sprite_count_ = 0;       // sprites found for the next line
+  bool sprite0_next_ = false; // primary sprite 0 is among them
+  bool sprite0_line_ = false; // ... and is among the current line's units
+  struct SpriteUnit {
+    u8 lo = 0, hi = 0, attr = 0, x = 0;
+    bool active = false;      // slot holds a real sprite (not a dummy fetch)
+  };
+  std::array<SpriteUnit, 8> sprites_{};
+
+  std::vector<u32> framebuffer_ = std::vector<u32>(kWidth * kHeight, 0);
+
   // Beam
   s32 scanline_ = 0;
   s32 dot_ = 0;
   u64 frame_ = 0;
+  u64 dot_clock_ = 0;  // dots since power-on; time base for the latch decay
 };
 
 }  // namespace emu::nes
