@@ -26,6 +26,7 @@ class Bus {
   void reset();  // soft reset of the PPU/APU side
 
   u8 read(u16 addr);                // with side effects; updates open bus
+  u8 read_controller(int port);
   void write(u16 addr, u8 value);
   u8 peek(u16 addr) const;          // no side effects (debugger / trace)
 
@@ -66,6 +67,8 @@ class Bus {
     return dma_page_;
   }
 
+  // Standard controllers. Bit layout of `mask`, in the order the shift register
+  // delivers them: 0=A 1=B 2=Select 3=Start 4=Up 5=Down 6=Left 7=Right.
   void set_buttons(int port, u32 mask) { buttons_[port & 1] = static_cast<u8>(mask); }
 
   Ppu& ppu() { return ppu_; }
@@ -84,7 +87,9 @@ class Bus {
   int dots_run_ = 0;  // PPU dots already run in the current CPU cycle
   bool dma_pending_ = false;
   u8 dma_page_ = 0;
-  std::array<u8, 2> buttons_{};
+  std::array<u8, 2> buttons_{};  // what the player is holding
+  std::array<u8, 2> shift_{};    // the controllers' 4021 shift registers
+  bool strobe_ = false;          // $4016 bit 0
   Ppu ppu_;
   Apu apu_;
   Cartridge* cart_ = nullptr;  // not owned

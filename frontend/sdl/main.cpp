@@ -1,0 +1,81 @@
+// Nemu desktop frontend: command line + wiring. All behaviour is in frontend/app.cpp.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <string>
+
+#include "frontend/app.h"
+#include "frontend/sdl/sdl_platform.h"
+#include "nes/core/nes.h"
+
+namespace {
+
+void usage(const char* argv0) {
+  std::printf(
+      "Nemu - NES emulator\n"
+      "\n"
+      "usage: %s [options] [game.nes]\n"
+      "  --scale N       initial window size = N x 256x240 (default 3)\n"
+      "  --fullscreen    start in fullscreen\n"
+      "  --stretch       fill the window instead of pixel-perfect integer scaling\n"
+      "  --no-pace       do not hold 60 fps (run as fast as possible)\n"
+      "  --help\n"
+      "\n"
+      "You can also drop a .nes file onto the window.\n"
+      "\n"
+      "controls          keyboard                     gamepad\n"
+      "  D-pad           arrows or WASD               D-pad / left stick\n"
+      "  A / B           X / Z                        B,Y / A,X (south/west = B, east/north = A)\n"
+      "  Start / Select  Enter / Right Shift          Start / Back\n"
+      "  Pause           P                            Reset: R\n"
+      "  Save/Load state F5 / F8 (slot 1-4: keys 1-4) Fast-forward: hold Tab\n"
+      "  Fullscreen      F11                          Screenshot: F12 (.bmp)\n"
+      "  Quit            Esc\n",
+      argv0);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  emu::frontend::SdlPlatform::Config config;
+  emu::frontend::App::Options options;
+  std::string rom;
+
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--help" || arg == "-h") {
+      usage(argv[0]);
+      return 0;
+    } else if (arg == "--scale" && i + 1 < argc) {
+      config.scale = std::atoi(argv[++i]);
+      if (config.scale < 1 || config.scale > 16) {
+        std::fprintf(stderr, "--scale must be between 1 and 16\n");
+        return 2;
+      }
+    } else if (arg == "--fullscreen") {
+      config.fullscreen = true;
+    } else if (arg == "--stretch") {
+      config.integer_scale = false;
+    } else if (arg == "--no-pace") {
+      options.pace = false;
+    } else if (!arg.empty() && arg[0] == '-') {
+      std::fprintf(stderr, "unknown option: %s (try --help)\n", arg.c_str());
+      return 2;
+    } else {
+      rom = arg;
+    }
+  }
+
+  try {
+    emu::frontend::SdlPlatform platform(config);
+    emu::nes::Nes nes;
+    emu::frontend::App app(platform, nes, options);
+    if (!rom.empty() && !app.load_rom(rom)) return 1;  // the error was already shown to the user
+    app.run();
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "fatal: %s\n", e.what());
+    return 1;
+  }
+  return 0;
+}

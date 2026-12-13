@@ -9,6 +9,8 @@ void Bus::power_on() {
   nmi_external_ = false;
   irq_mask_ = 0;
   dma_pending_ = false;
+  shift_.fill(0);
+  strobe_ = false;
   ppu_.power_on();
   apu_.power_on();
 }
@@ -17,6 +19,19 @@ void Bus::reset() {
   dma_pending_ = false;
   ppu_.reset();
   apu_.reset();
+}
+
+// $4016/$4017. D0 is the controller's serial output; the upper bits are not
+// driven and keep whatever the CPU's data bus last held (which is why
+// `LDA $4016` classically reads $40/$41). While the strobe is high the shift
+// register keeps reloading, so every read returns the A button; once it is
+// low each read shifts out the next button, and after eight reads the (pulled
+// up) line reads 1.
+u8 Bus::read_controller(int port) {
+  if (strobe_) shift_[port] = buttons_[port];
+  const u8 bit = shift_[port] & 1;
+  if (!strobe_) shift_[port] = static_cast<u8>((shift_[port] >> 1) | 0x80);
+  return static_cast<u8>((open_bus_ & 0xE0) | bit);
 }
 
 u8 Bus::read(u16 addr) {
@@ -31,7 +46,8 @@ u8 Bus::read(u16 addr) {
       // CPU's open bus either.
       return static_cast<u8>((apu_.read_status() & 0xDF) | (open_bus_ & 0x20));
     }
-    // $4016/$4017 controllers: Milestone 6. Everything else reads open bus.
+    if (addr == 0x4016 || addr == 0x4017) value = read_controller(addr & 1);
+    // everything else in $4000-$401F reads open bus
   } else if (cart_) {
     u8 v;
     if (cart_->mapper().cpu_read(addr, v)) value = v;
@@ -50,7 +66,10 @@ void Bus::write(u16 addr, u8 value) {
     if (addr == 0x4014) {
       dma_pending_ = true;
       dma_page_ = value;
-    } else if (addr != 0x4016) {  // $4016: controller strobe, Milestone 6
+    } else if (addr == 0x4016) {  // controller strobe; the high-to-low edge latches the buttons
+      strobe_ = (value & 1) != 0;
+      if (strobe_) shift_ = buttons_;
+    } else {
       apu_.write(addr, value, cycles_);
     }
   } else if (cart_) {
@@ -76,6 +95,8 @@ void Bus::serialize(Archive& ar) {
   ar.io(dma_pending_);
   ar.io(dma_page_);
   ar.io(buttons_);
+  ar.io(shift_);
+  ar.io(strobe_);
   ppu_.serialize(ar);
   apu_.serialize(ar);
 }

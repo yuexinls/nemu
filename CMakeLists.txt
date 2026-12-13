@@ -27,6 +27,11 @@ add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes_core PUBLIC emu_warnings)
 
+# ---- frontend library: App, input mapping, pacing, screenshots. No SDL in here. ----
+add_library(frontend_lib STATIC frontend/app.cpp frontend/input_map.cpp frontend/bmp.cpp)
+target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(frontend_lib PUBLIC emu_warnings)
+
 # ---- tests ----
 enable_testing()
 set(NES_ROMS ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms)
@@ -41,10 +46,12 @@ target_link_libraries(screen_runner PRIVATE nes_core)
 add_executable(blargg_runner nes/tests/blargg_runner.cpp)
 target_link_libraries(blargg_runner PRIVATE nes_core)
 
-foreach(t nes/tests/cartridge_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test common/tests/archive_test)
+foreach(t nes/tests/cartridge_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test
+         nes/tests/controller_test common/tests/archive_test
+         frontend/tests/frame_pacer_test frontend/tests/input_map_test frontend/tests/bmp_test frontend/tests/app_test)
   get_filename_component(name ${t} NAME)
   add_executable(${name} ${t}.cpp)
-  target_link_libraries(${name} PRIVATE nes_core)
+  target_link_libraries(${name} PRIVATE frontend_lib nes_core)
   add_test(NAME ${name} COMMAND ${name} ${NES_ROMS}/nestest.nes)
 endforeach()
 
@@ -90,4 +97,48 @@ if(EXISTS ${NEMU_BLARGG2_DIR}/oam_read.nes)
   endforeach()
 else()
   message(STATUS "blargg2 ROMs not found in ${NEMU_BLARGG2_DIR}: skipping blargg2_* tests")
+endif()
+
+# ---- the desktop emulator (opt-in: needs SDL2) --------------------------------
+#   cmake -B build -DNEMU_BUILD_FRONTEND=ON            # uses an installed SDL2 (e.g. vcpkg), else downloads SDL2
+#   cmake -B build -DNEMU_BUILD_FRONTEND=ON -DNEMU_FETCH_SDL=OFF   # installed SDL2 only (no download)
+option(NEMU_BUILD_FRONTEND "Build the SDL2 desktop frontend (target: nemu)" OFF)
+option(NEMU_FETCH_SDL "If SDL2 is not installed, download and build it" ON)
+if(NEMU_BUILD_FRONTEND)
+  find_package(SDL2 CONFIG QUIET)
+  if(NOT SDL2_FOUND AND NEMU_FETCH_SDL)
+    include(FetchContent)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)   # build SDL statically: no SDL2.dll to ship
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.24)
+      set(NEMU_SDL_TS DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    endif()
+    FetchContent_Declare(SDL2
+      URL https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.zip
+      ${NEMU_SDL_TS})
+    FetchContent_MakeAvailable(SDL2)
+  endif()
+
+  set(NEMU_SDL_TARGET "")
+  foreach(candidate SDL2::SDL2-static SDL2-static SDL2::SDL2 SDL2)
+    if(NOT NEMU_SDL_TARGET AND TARGET ${candidate})
+      set(NEMU_SDL_TARGET ${candidate})
+    endif()
+  endforeach()
+  if(NOT NEMU_SDL_TARGET)
+    message(FATAL_ERROR "SDL2 was not found. Install it (e.g. vcpkg install sdl2) or use -DNEMU_FETCH_SDL=ON, "
+                        "or configure with -DNEMU_BUILD_FRONTEND=OFF.")
+  endif()
+  message(STATUS "Nemu frontend: using SDL2 target ${NEMU_SDL_TARGET}")
+
+  add_executable(nemu frontend/sdl/main.cpp frontend/sdl/sdl_platform.cpp)
+  target_link_libraries(nemu PRIVATE frontend_lib nes_core ${NEMU_SDL_TARGET})
+  # An installed, dynamic SDL2 needs its DLL beside the executable on Windows.
+  get_target_property(NEMU_SDL_TYPE ${NEMU_SDL_TARGET} TYPE)
+  if(WIN32 AND NEMU_SDL_TYPE STREQUAL "SHARED_LIBRARY" AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+    add_custom_command(TARGET nemu POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:nemu> $<TARGET_FILE_DIR:nemu>
+      COMMAND_EXPAND_LISTS)
+  endif()
 endif()

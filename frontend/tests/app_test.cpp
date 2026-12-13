@@ -1,0 +1,300 @@
+// The App against a scripted fake platform and a real emulated NES: a key press
+// travels App -> InputMapper -> controller port -> `LDA $4016` in 6502 code.
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+
+#include "common/tests/test_util.h"
+#include "frontend/app.h"
+#include "frontend/tests/fake_platform.h"
+#include "nes/core/nes.h"
+#include "nes/tests/rom_builder.h"
+
+using namespace emu;
+using namespace emu::frontend;
+using test::FakePlatform;
+namespace fs = std::filesystem;
+namespace b = emu::frontend::nes_button;
+
+namespace {
+
+// Reads the controller into $10 and publishes the finished byte to $11, forever.
+const std::vector<u8> kPadReader = {
+    0xA9, 0x01, 0x8D, 0x16, 0x40, 0xA9, 0x00, 0x8D, 0x16, 0x40, 0xA2, 0x08,
+    0xAD, 0x16, 0x40, 0x4A, 0x66, 0x10, 0xCA, 0xD0, 0xF7,
+    0xA5, 0x10, 0x85, 0x11, 0x4C, 0x00, 0x80};
+// INC $20 forever: a counter whose value identifies exactly where the machine is.
+const std::vector<u8> kCounter = {0xE6, 0x20, 0x4C, 0x00, 0x80};
+
+bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+struct Env {
+  fs::path dir;
+  Env() {
+    dir = fs::temp_directory_path() / ("nemu_app_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir / "data");
+  }
+  ~Env() { std::error_code ec; fs::remove_all(dir, ec); }
+  std::string write_rom(const std::string& name, const std::vector<u8>& code) {
+    const auto rom = test::make_nrom(code);
+    const fs::path p = dir / name;
+    std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(rom.data()), static_cast<std::streamsize>(rom.size()));
+    return p.string();
+  }
+  std::string data() const { return (dir / "data").string(); }
+};
+
+struct Rig {
+  FakePlatform platform;
+  nes::Nes nes;
+  App app;
+  explicit Rig(const Env& env, bool pace = false) : app(platform, nes, App::Options{pace, env.data()}) {}
+};
+
+// Strobes and reads a whole controller port, the way a game would.
+u8 read_port(nes::Nes& n, int port) {
+  n.bus().write(0x4016, 1);
+  n.bus().write(0x4016, 0);
+  u8 r = 0;
+  for (int i = 0; i < 8; ++i) r |= static_cast<u8>((n.bus().read(0x4016 + port) & 1) << i);
+  return r;
+}
+
+}  // namespace
+
+int main(int, char**) {
+  Env env;
+  const std::string pad_rom = env.write_rom("padreader.nes", kPadReader);
+  const std::string counter_rom = env.write_rom("counter.nes", kCounter);
+
+  // --- nothing loaded yet ---
+  {
+    Rig r(env);
+    CHECK(r.app.step());
+    CHECK_EQ(r.platform.presents, 1);
+    CHECK_EQ(r.platform.last_w, 256);
+    CHECK_EQ(r.platform.last_h, 240);
+    CHECK(contains(r.platform.title, "drop a ROM"));
+    r.platform.tap(Key::F5);
+    r.app.step();
+    CHECK(contains(r.platform.title, "No game loaded"));
+    CHECK(!r.app.has_rom());
+  }
+
+  // --- keyboard -> controller -> 6502 code ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(pad_rom));
+    r.platform.key_down(Key::X);
+    r.platform.key_down(Key::Right);
+    r.app.step();
+    CHECK_EQ(r.nes.bus().peek(0x11), b::A | b::Right);
+    r.platform.key_up(Key::X);
+    r.app.step();
+    CHECK_EQ(r.nes.bus().peek(0x11), b::Right);
+    r.platform.key_down(Key::Left);  // Left+Right cancel
+    r.app.step();
+    CHECK_EQ(r.nes.bus().peek(0x11), 0);
+    r.platform.key_up(Key::Left);
+    r.platform.key_up(Key::Right);
+    r.platform.key_down(Key::Z);
+    r.platform.key_down(Key::Return);
+    r.platform.key_down(Key::RShift);
+    r.app.step();
+    CHECK_EQ(r.nes.bus().peek(0x11), b::B | b::Start | b::Select);
+  }
+
+  // --- gamepads: slot 0 joins the keyboard on port 1, slot 1 drives port 2 ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(pad_rom));
+    r.platform.pad_down(0, PadButton::East);
+    r.platform.pad_down(1, PadButton::South);
+    r.platform.pad_down(1, PadButton::DpadUp);
+    r.app.step();
+    CHECK_EQ(read_port(r.nes, 0), b::A);
+    CHECK_EQ(read_port(r.nes, 1), b::B | b::Up);
+    r.platform.pad_up(1, PadButton::South);
+    Event removed;
+    removed.type = Event::Type::PadRemoved;
+    removed.pad = 1;
+    r.platform.events.push_back(removed);  // unplugging releases what it held
+    r.app.step();
+    CHECK_EQ(read_port(r.nes, 1), 0);
+    CHECK(contains(r.platform.title, "disconnected"));
+  }
+  {
+    Rig r(env);  // losing window focus releases everything (the key-up events never arrive)
+    CHECK(r.app.load_rom(pad_rom));
+    r.platform.key_down(Key::X);
+    r.app.step();
+    CHECK_EQ(read_port(r.nes, 0), b::A);
+    r.platform.simple(Event::Type::FocusLost);
+    r.app.step();
+    CHECK_EQ(read_port(r.nes, 0), 0);
+  }
+
+  // --- pause, fast-forward, reset ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(counter_rom));
+    r.app.step();
+    r.app.step();
+    u64 f = r.nes.bus().ppu().frame();
+    r.platform.tap(Key::P);
+    const int presents = r.platform.presents;
+    r.app.step();
+    CHECK(r.app.paused());
+    CHECK_EQ(r.nes.bus().ppu().frame(), f);          // no emulation while paused ...
+    CHECK_EQ(r.platform.presents, presents + 1);     // ... but the window keeps being redrawn
+    r.app.step();
+    CHECK_EQ(r.nes.bus().ppu().frame(), f);
+    r.platform.tap(Key::R);                          // reset while paused: PC is exactly the reset vector
+    const u64 cycles = r.nes.bus().cycles();
+    r.app.step();
+    CHECK_EQ(r.nes.cpu().regs().pc, 0x8000);
+    CHECK_EQ(r.nes.bus().cycles() - cycles, 7);
+    r.platform.tap(Key::P);
+    r.app.step();
+    CHECK(!r.app.paused());
+    CHECK_EQ(r.nes.bus().ppu().frame(), f + 1);
+
+    f = r.nes.bus().ppu().frame();
+    r.platform.key_down(Key::Tab);
+    r.app.step();
+    CHECK_EQ(r.nes.bus().ppu().frame(), f + App::kFastForwardFactor);
+    r.platform.clock += 3'000'000'000;  // let the "Resumed" notification expire
+    r.app.step();                       // (fast-forward is still held: another 4 frames)
+    CHECK(contains(r.platform.title, "[fast-forward]"));
+    f += App::kFastForwardFactor;
+    r.platform.key_up(Key::Tab);
+    r.app.step();
+    CHECK_EQ(r.nes.bus().ppu().frame(), f + App::kFastForwardFactor + 1);
+  }
+
+  // --- save states: restored machine continues exactly like one that never diverged ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(counter_rom));
+    for (int i = 0; i < 3; ++i) r.app.step();
+    r.platform.tap(Key::F5);
+    r.app.step();                       // saves the state after 3 frames, then runs frame 4
+    CHECK(fs::exists(r.app.state_path(1)));
+    CHECK(contains(r.platform.title, "State saved") || r.platform.titles.size() > 1);
+    r.app.step();
+    r.app.step();                       // diverge: frames 5 and 6
+    r.platform.tap(Key::F8);
+    r.app.step();                       // rewinds to "after 3 frames", then runs one frame
+
+    nes::Nes ref;                       // a machine that simply ran 4 frames
+    const auto rom = test::make_nrom(kCounter);
+    std::string err;
+    CHECK(ref.load(rom.data(), rom.size(), err));
+    for (int i = 0; i < 4; ++i) ref.run_frame();
+    CHECK_EQ(r.nes.bus().cycles(), ref.bus().cycles());
+    CHECK_EQ(r.nes.bus().peek(0x20), ref.bus().peek(0x20));
+    CHECK_EQ(r.nes.cpu().regs().pc, ref.cpu().regs().pc);
+    CHECK_EQ(r.nes.bus().ppu().frame(), ref.bus().ppu().frame());
+  }
+  {
+    Rig r(env);  // slots are separate files; empty and mismatched slots fail politely
+    CHECK(r.app.load_rom(counter_rom));
+    r.app.step();
+    r.platform.tap(Key::Num2);
+    r.platform.tap(Key::F5);
+    r.app.step();
+    CHECK_EQ(r.app.slot(), 2);
+    CHECK(fs::exists(r.app.state_path(2)));
+    CHECK(!fs::exists(r.app.state_path(3)));
+    r.platform.tap(Key::Num3);
+    r.platform.tap(Key::F8);
+    r.app.step();
+    CHECK(contains(r.platform.title, "empty"));
+
+    // The same state file under another game's name must be refused (ROM hash check).
+    CHECK(r.app.load_rom(pad_rom));
+    r.platform.tap(Key::Num2);
+    fs::copy_file(fs::path(env.data()) / "counter.state2", fs::path(env.data()) / "padreader.state2",
+                  fs::copy_options::overwrite_existing);
+    r.platform.tap(Key::F8);
+    r.app.step();
+    CHECK(contains(r.platform.title, "wrong game"));
+    CHECK(r.nes.bus().peek(0x20) == 0);  // and the running game was not disturbed
+  }
+
+  // --- screenshots ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(counter_rom));
+    r.app.step();
+    r.platform.tap(Key::F12);
+    r.app.step();
+    const fs::path shot1 = fs::path(env.data()) / "counter_001.bmp";
+    CHECK(fs::exists(shot1));
+    CHECK_EQ(fs::file_size(shot1), 54 + 768 * 240);
+    r.platform.tap(Key::F12);
+    r.app.step();
+    CHECK(fs::exists(fs::path(env.data()) / "counter_002.bmp"));  // never overwrites
+  }
+
+  // --- loading games: by drop, and failures that leave the running game alone ---
+  {
+    Rig r(env);
+    CHECK(r.app.load_rom(counter_rom));
+    r.platform.drop(pad_rom);
+    r.app.step();
+    CHECK(contains(r.platform.title, "padreader"));
+    CHECK(r.platform.errors.empty());
+
+    r.platform.drop((fs::path(env.dir) / "does_not_exist.nes").string());
+    r.app.step();
+    CHECK_EQ(r.platform.errors.size(), 1);
+    CHECK(contains(r.platform.errors.back(), "Cannot open"));
+
+    const fs::path junk = fs::path(env.dir) / "junk.nes";
+    std::ofstream(junk, std::ios::binary) << "this is not a ROM at all, just text";
+    r.platform.drop(junk.string());
+    r.app.step();
+    CHECK_EQ(r.platform.errors.size(), 2);
+    CHECK(contains(r.platform.errors.back(), "junk.nes"));
+    CHECK(contains(r.platform.title, "padreader"));  // still the game that was running
+
+    auto mapper_rom = test::make_nrom({0xEA});
+    mapper_rom[6] = 0xF0;  // mapper 15: not supported yet
+    const fs::path m = fs::path(env.dir) / "mapper15.nes";
+    std::ofstream(m, std::ios::binary).write(reinterpret_cast<const char*>(mapper_rom.data()), static_cast<std::streamsize>(mapper_rom.size()));
+    CHECK(!r.app.load_rom(m.string()));
+    CHECK(contains(r.platform.errors.back(), "mapper"));
+  }
+
+  // --- window commands ---
+  {
+    Rig r(env);
+    r.platform.tap(Key::F11);
+    CHECK(r.app.step());
+    CHECK_EQ(r.platform.fullscreen_toggles, 1);
+    r.platform.tap(Key::Escape);
+    CHECK(!r.app.step());
+  }
+  {
+    Rig r(env);
+    r.platform.simple(Event::Type::Quit);
+    CHECK(!r.app.step());
+  }
+
+  // --- pacing and the FPS readout ---
+  {
+    Rig r(env, /*pace=*/true);
+    CHECK(r.app.load_rom(counter_rom));
+    for (int i = 0; i < 180; ++i) r.app.step();  // 3 s: past the "Loaded ..." notification
+    CHECK_EQ(r.platform.total_slept, 180 * FramePacer::kNtscFramePeriodNs);
+    CHECK(contains(r.platform.title, "60.1 fps"));
+  }
+  {
+    Rig r(env, /*pace=*/false);
+    CHECK(r.app.load_rom(counter_rom));
+    for (int i = 0; i < 10; ++i) r.app.step();
+    CHECK_EQ(r.platform.total_slept, 0);
+  }
+  return test_exit_code("app_test");
+}

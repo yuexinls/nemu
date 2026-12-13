@@ -4,7 +4,7 @@ namespace emu::nes {
 
 namespace {
 constexpr u32 kStateMagic = 0x534E4552;  // "RENS"
-constexpr u32 kStateVersion = 2;
+constexpr u32 kStateVersion = 3;
 }  // namespace
 
 Nes::Nes() : cpu_(bus_) {}

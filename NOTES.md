@@ -12,9 +12,9 @@ needing SDL/CMake/MSVC must be confirmed on the user's machine.
 | 1. Scaffolding, ROM loader, core interface | done |
 | 2. CPU: all 256 opcodes incl. unofficial; nestest | done: 8991/8991 trace lines identical |
 | 3. blargg instr_test-v5, instr_timing, cpu_interrupts_v2 | done: 23/23 (user confirmed on Windows/MSVC) |
-| 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests |
-| 6. Controllers + SDL2 frontend | **next** (controllers are a prerequisite; SDL cannot be compiled in the sandbox) |
-| 7. Mappers 1,2,3,4,7 (then 9/10 ...) | not started |
+| 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests (user has NOT yet run these on Windows) |
+| 6. Controllers + frontend | controllers done+tested; frontend library done+tested; **SDL2 glue written but never compiled against real SDL** (sandbox has none) |
+| 7. Mappers 1,2,3,4,7 (then 9/10 ...) | **next** (needed to run most commercial games) |
 | 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | not started (frame sequencer + length counters exist) |
 | 9. Accuracy pass (remaining blargg: apu_test, dmc_dma, mmc3_test, ...) | not started |
 | 10. Polish: battery saves, debugger views, config | not started |
@@ -22,10 +22,14 @@ needing SDL/CMake/MSVC must be confirmed on the user's machine.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (60 in ctest)
-- 6 unit-test programs: archive, cartridge, cpu (interrupts, DMA, NMI), ppu
+## Tests (65 in ctest)
+- 11 unit-test programs: archive, cartridge, cpu (interrupts, DMA, NMI), ppu
   (registers, timing, VRAM, open-bus decay), ppu_render (pixel-exact: scrolling,
-  attributes, sprites, flips, priority, 8x16, 8-sprite limit, sprite 0), apu.
+  attributes, sprites, flips, priority, 8x16, 8-sprite limit, sprite 0), apu,
+  controller (shift-register protocol, strobe, open-bus bits, real 6502 code
+  reading $4016), and the frontend: frame_pacer, input_map, bmp, app (a scripted
+  fake Platform + a real Nes: keypress -> controller -> LDA $4016, pause,
+  fast-forward, reset, save/load state, slots, screenshots, drag-and-drop, errors).
 - nestest trace comparison (`nestest_runner`), nestest files are in the repo.
 - blargg ROMs, NOT redistributed (git-ignored). Put the .nes files, flat, in:
   `nes/tests/roms/blargg/`  (suite v1: instr_test-v5 singles, instr_timing, cpu_interrupts_v2 singles; 23 ROMs)
@@ -74,6 +78,22 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Palette: a fixed FCEUX-style 64-colour table (`kPalette`); emphasis bits are
   ignored; greyscale is implemented. Frontend/palette choice is a TODO.
 
+## Frontend (frontend/)
+- `frontend/*.cpp` is SDL-free and fully tested: `App` (main loop, hotkeys, states,
+  screenshots, pause, fast-forward x4, pacing), `InputMapper` (keyboard -> port 1,
+  gamepad N -> port N+1, opposite directions cancel), `FramePacer` (60.0988 Hz,
+  bounded catch-up), `write_bmp`. It talks to the outside only through the
+  abstract `Platform` (events, present, clock, sleep, title, fullscreen, errors).
+- `frontend/sdl/` (`sdl_platform.cpp`, `main.cpp`) is the ONLY code that touches SDL2:
+  a thin translation layer, ~430 lines incl. main.cpp, opt-in via `-DNEMU_BUILD_FRONTEND=ON`.
+  UNVERIFIED against real SDL: the sandbox has none. `make sdl-syntax-check`
+  type-checks it against `tools/mock_sdl/SDL.h`, a hand-written stand-in made from
+  the same memory as the glue: it catches typos, not API misuse.
+- Things to eyeball on first real run: window opens at 3x, picture is crisp and not
+  blurred, keyboard + gamepad work, no tearing/stutter, title shows ~60.1 fps,
+  drag-and-drop loads, F5/F8 round trip, F12 writes a .bmp beside the ROM, closing
+  the window exits cleanly. No audio yet (M8).
+
 ## Architecture
 - `common/`: types, `Archive` (one `serialize()` per component, saves and loads),
   `Console` interface (load/reset/run_frame/video/audio/input/save_state).
@@ -85,7 +105,8 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   in states). Save state format version 2 (rom hash checked).
 
 ## Known gaps / TODOs
-- Controllers ($4016/$4017 reads, strobe) not implemented -> M6.
+- Frontend: no audio (M8), no rewind, no config file, no debugger views, no 8:7 pixel
+  aspect option, no battery (SRAM) saves (needs mappers, M7/M10). SDL glue unverified.
 - APU: only frame sequencer, length counters, $4015. No waveforms/envelopes/
   sweep/linear counter/DMC (nor DMC DMA stalls / DMC IRQ) -> M8.
 - PPU: sprite evaluation not cycle-exact; $2004/$2007 behaviour *during rendering*
@@ -114,7 +135,10 @@ renderer drop: 55/60 SEGFAULT). Fix: delete `build/` (or `cmake --build build
 Diagnostic: run `nestest_runner` directly; a stale build usually crashes at once.
 
 ## Build / test
-    # Windows / any generator (primary):
+    # Windows / any generator (primary). To also build the emulator app:
+    #   cmake -B build -DNEMU_BUILD_FRONTEND=ON   (downloads+builds SDL2 unless it is installed)
+    #   cmake --build build --config Release --target nemu ;  build\Release\nemu.exe game.nes
+    # Windows / any generator, tests only:
     cmake -B build
     cmake --build build --config Debug
     ctest --test-dir build -C Debug --output-on-failure

@@ -8,7 +8,9 @@ BUILD    := build
 
 CORE_SRC := $(wildcard nes/core/*.cpp nes/core/mappers/*.cpp)
 CORE_OBJ := $(CORE_SRC:%.cpp=$(BUILD)/%.o)
-TEST_SRC := $(wildcard nes/tests/*_test.cpp common/tests/*_test.cpp)
+FE_SRC   := $(wildcard frontend/*.cpp)
+FE_OBJ   := $(FE_SRC:%.cpp=$(BUILD)/%.o)
+TEST_SRC := $(wildcard nes/tests/*_test.cpp common/tests/*_test.cpp frontend/tests/*_test.cpp)
 TEST_BIN := $(patsubst %.cpp,$(BUILD)/%,$(TEST_SRC))
 RUNNER   := $(BUILD)/nes/tests/nestest_runner
 RUNNERS  := $(RUNNER) $(BUILD)/nes/tests/blargg_runner $(BUILD)/nes/tests/screen_runner
@@ -26,7 +28,10 @@ $(BUILD)/libnescore.a: $(CORE_OBJ)
 $(BUILD)/nes/tests/%_runner: $(BUILD)/nes/tests/%_runner.o $(BUILD)/libnescore.a
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
-$(BUILD)/%_test: $(BUILD)/%_test.o $(BUILD)/libnescore.a
+$(BUILD)/libfrontend.a: $(FE_OBJ)
+	ar rcs $@ $^
+
+$(BUILD)/%_test: $(BUILD)/%_test.o $(BUILD)/libfrontend.a $(BUILD)/libnescore.a
 	$(CXX) $(CXXFLAGS) $^ -o $@
 
 test: all
@@ -39,8 +44,15 @@ test: all
 	@echo "== nestest trace comparison"
 	@$(RUNNER) $(ROMS)/nestest.nes $(ROMS)/nestest.log
 
+# Type-checks the SDL glue against tools/mock_sdl/SDL.h (a hand-written stand-in, NOT the
+# real SDL; see the header). Does not link or run anything.
+sdl-syntax-check:
+	$(CXX) -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow -I. -Itools/mock_sdl frontend/sdl/sdl_platform.cpp
+	$(CXX) -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow -I. -Itools/mock_sdl frontend/sdl/main.cpp
+	@echo "SDL glue type-checks against the mock header"
+
 clean:
 	rm -rf $(BUILD)
 
 -include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
-.PHONY: all test clean
+.PHONY: all test clean sdl-syntax-check
