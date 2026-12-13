@@ -4,5 +4,10 @@ build-*/
 *.d
 nes/tests/roms/blargg/*.nes
 nes/tests/roms/blargg2/*.nes
-nes/tests/roms/games/
+nes/tests/roms/games/*.nes
+nes/tests/roms/games/*.bmp
+nes/tests/roms/games/*.state1
+nes/tests/roms/games/*.state2
+nes/tests/roms/games/*.state3
+nes/tests/roms/games/*.state4
 .vscode/
