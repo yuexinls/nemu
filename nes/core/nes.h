@@ -30,8 +30,9 @@ class Nes final : public Console {
   void reset() override;
   void run_frame() override;
   VideoFrame video() const override { return {bus_.ppu().framebuffer(), kWidth, kHeight}; }
-  int audio_sample_rate() const override { return 48000; }
-  size_t drain_audio(s16*, size_t) override { return 0; }  // Milestone 8
+  int audio_sample_rate() const override { return Apu::kOutputHz; }
+  size_t drain_audio(s16* dst, size_t max_frames) override { return bus_.apu().drain_audio(dst, max_frames); }
+  void set_audio_rate_scale(double scale) override { bus_.apu().set_audio_rate_scale(scale); }
   void set_input(int port, u32 buttons) override { bus_.set_buttons(port, buttons); }
   void save_state(std::vector<u8>& out) override;
   bool load_state(const std::vector<u8>& in) override;

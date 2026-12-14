@@ -7,6 +7,7 @@
 #pragma once
 // Everything the App needs from the outside world. The SDL implementation is a
 // thin shell around these calls; tests use a scripted fake.
+#include <cstddef>
 #include <string>
 
 #include "common/types.h"
@@ -35,6 +36,17 @@ class Platform {
   virtual void set_title(const std::string& title) = 0;
   virtual void toggle_fullscreen() = 0;
   virtual void show_error(const std::string& message) = 0;
+
+  // ---- sound (optional: the defaults are a platform without any) ----
+  // Opens the output for 16-bit interleaved stereo at `rate` Hz; false if there
+  // is no usable audio device (the App then simply stays silent).
+  virtual bool open_audio(int rate) {
+    (void)rate;
+    return false;
+  }
+  virtual void queue_audio(const s16* frames, size_t count) { (void)frames, (void)count; }
+  virtual size_t audio_queued() { return 0; }  // stereo frames not yet played
+  virtual void clear_audio() {}
 };
 
 }  // namespace emu::frontend

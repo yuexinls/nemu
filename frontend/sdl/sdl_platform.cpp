@@ -31,6 +31,7 @@ Key to_key(SDL_Scancode sc) {
     case SDL_SCANCODE_TAB: return Key::Tab;
     case SDL_SCANCODE_P: return Key::P;
     case SDL_SCANCODE_R: return Key::R;
+    case SDL_SCANCODE_M: return Key::M;
     case SDL_SCANCODE_F5: return Key::F5;
     case SDL_SCANCODE_F8: return Key::F8;
     case SDL_SCANCODE_F11: return Key::F11;
@@ -105,6 +106,7 @@ SdlPlatform::SdlPlatform(const Config& config) {
 }
 
 SdlPlatform::~SdlPlatform() {
+  if (audio_device_) SDL_CloseAudioDevice(audio_device_);
   for (SDL_GameController* pad : pads_)
     if (pad) SDL_GameControllerClose(pad);
   if (texture_) SDL_DestroyTexture(texture_);
@@ -286,6 +288,37 @@ void SdlPlatform::toggle_fullscreen() {
 
 void SdlPlatform::show_error(const std::string& message) {
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nemu", message.c_str(), window_);
+}
+
+// ---- sound -----------------------------------------------------------------
+// SDL's queue API: the App pushes finished samples, SDL's audio thread plays
+// them. allowed_changes = 0 makes SDL convert if the device wants another
+// format or rate, so the App always deals in its own.
+
+bool SdlPlatform::open_audio(int rate) {
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) return false;
+  SDL_AudioSpec want{};
+  want.freq = rate;
+  want.format = AUDIO_S16SYS;
+  want.channels = 2;
+  want.samples = 512;  // device buffer: ~11 ms at 48 kHz
+  SDL_AudioSpec have{};
+  audio_device_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+  if (!audio_device_) return false;
+  SDL_PauseAudioDevice(audio_device_, 0);
+  return true;
+}
+
+void SdlPlatform::queue_audio(const s16* frames, size_t count) {
+  if (audio_device_) SDL_QueueAudio(audio_device_, frames, static_cast<Uint32>(count * 2 * sizeof(s16)));
+}
+
+size_t SdlPlatform::audio_queued() {
+  return audio_device_ ? SDL_GetQueuedAudioSize(audio_device_) / (2 * sizeof(s16)) : 0;
+}
+
+void SdlPlatform::clear_audio() {
+  if (audio_device_) SDL_ClearQueuedAudio(audio_device_);
 }
 
 }  // namespace emu::frontend

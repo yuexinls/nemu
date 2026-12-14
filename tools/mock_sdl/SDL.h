@@ -32,7 +32,7 @@ typedef struct _SDL_GameController SDL_GameController;
 
 enum SDL_Scancode {
   SDL_SCANCODE_UNKNOWN = 0,
-  SDL_SCANCODE_A = 4, SDL_SCANCODE_D = 7, SDL_SCANCODE_P = 19, SDL_SCANCODE_R = 21,
+  SDL_SCANCODE_A = 4, SDL_SCANCODE_D = 7, SDL_SCANCODE_M = 16, SDL_SCANCODE_P = 19, SDL_SCANCODE_R = 21,
   SDL_SCANCODE_S = 22, SDL_SCANCODE_W = 26, SDL_SCANCODE_X = 27, SDL_SCANCODE_Z = 29,
   SDL_SCANCODE_1 = 30, SDL_SCANCODE_2 = 31, SDL_SCANCODE_3 = 32, SDL_SCANCODE_4 = 33,
   SDL_SCANCODE_RETURN = 40, SDL_SCANCODE_ESCAPE = 41, SDL_SCANCODE_TAB = 43,
@@ -58,6 +58,8 @@ enum {
 enum { SDL_CONTROLLER_AXIS_LEFTX = 0, SDL_CONTROLLER_AXIS_LEFTY = 1 };
 
 #define SDL_INIT_VIDEO 0x00000020u
+#define SDL_INIT_AUDIO 0x00000010u
+#define AUDIO_S16SYS 0x8010
 #define SDL_INIT_EVENTS 0x00004000u
 #define SDL_INIT_GAMECONTROLLER 0x00002000u
 #define SDL_WINDOWPOS_CENTERED 0x2FFF0000u
@@ -88,6 +90,28 @@ union SDL_Event {
 };
 
 void SDL_SetMainReady(void);
+typedef Uint16 SDL_AudioFormat;
+typedef Uint32 SDL_AudioDeviceID;
+typedef void (*SDL_AudioCallback)(void* userdata, Uint8* stream, int len);
+typedef struct SDL_AudioSpec {
+  int freq;
+  SDL_AudioFormat format;
+  Uint8 channels;
+  Uint8 silence;
+  Uint16 samples;
+  Uint16 padding;
+  Uint32 size;
+  SDL_AudioCallback callback;
+  void* userdata;
+} SDL_AudioSpec;
+int SDL_InitSubSystem(Uint32 flags);
+SDL_AudioDeviceID SDL_OpenAudioDevice(const char* device, int iscapture, const SDL_AudioSpec* desired,
+                                      SDL_AudioSpec* obtained, int allowed_changes);
+void SDL_CloseAudioDevice(SDL_AudioDeviceID dev);
+void SDL_PauseAudioDevice(SDL_AudioDeviceID dev, int pause_on);
+int SDL_QueueAudio(SDL_AudioDeviceID dev, const void* data, Uint32 len);
+Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID dev);
+void SDL_ClearQueuedAudio(SDL_AudioDeviceID dev);
 int SDL_Init(Uint32 flags);
 void SDL_Quit(void);
 const char* SDL_GetError(void);

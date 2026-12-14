@@ -56,6 +56,27 @@ class FakePlatform : public emu::frontend::Platform {
   void toggle_fullscreen() override { ++fullscreen_toggles; }
   void show_error(const std::string& m) override { errors.push_back(m); }
 
+  // Sound: a queue the test drains by hand (play()).
+  bool has_audio = true;
+  int audio_rate = 0;
+  std::vector<emu::s16> audio;  // everything queued so far, interleaved stereo
+  emu::u64 queued_frames = 0;    // not yet "played"
+  int audio_clears = 0;
+  bool open_audio(int rate) override {
+    audio_rate = rate;
+    return has_audio;
+  }
+  void queue_audio(const emu::s16* frames, size_t count) override {
+    audio.insert(audio.end(), frames, frames + 2 * count);
+    queued_frames += count;
+  }
+  size_t audio_queued() override { return static_cast<size_t>(queued_frames); }
+  void clear_audio() override {
+    queued_frames = 0;
+    ++audio_clears;
+  }
+  void play(emu::u64 frames) { queued_frames = frames > queued_frames ? 0 : queued_frames - frames; }
+
   // --- scripting helpers ---
   void key_down(Key k) { push(Event::Type::KeyDown, k); }
   void key_up(Key k) { push(Event::Type::KeyUp, k); }

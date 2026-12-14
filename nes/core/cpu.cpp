@@ -40,6 +40,9 @@ void Cpu::end_cycle() {
 }
 
 u8 Cpu::read(u16 addr) {
+  // The DMC can only halt the CPU on a read cycle, so writes run on and the
+  // fetch happens before the next read.
+  if (!in_dmc_dma_ && bus_.apu().dmc_dma_request()) run_dmc_dma(addr);
   begin_cycle(false);
   const u8 value = bus_.read(addr);
   end_cycle();
@@ -100,6 +103,23 @@ void Cpu::run_oam_dma() {
     const u8 value = read(static_cast<u16>(page | i));
     write(0x2004, value);
   }
+}
+
+// 3 or 4 cycles: the halt cycle and a dummy cycle (both repeat the halted read,
+// side effects included: the source of the well-known "DPCM corrupts controller
+// reads" bug), an alignment cycle if needed, then the sample fetch. Simplified:
+// the exact interplay with OAM DMA and the load/reload timing differences are
+// the accuracy pass's job (blargg dmc_dma tests).
+void Cpu::run_dmc_dma(u16 halted_addr) {
+  in_dmc_dma_ = true;
+  read(halted_addr);
+  read(halted_addr);
+  if (bus_.cycles() & 1) read(halted_addr);
+  begin_cycle(false);
+  const u8 value = bus_.read(bus_.apu().dmc_dma_address());
+  end_cycle();
+  bus_.apu().dmc_dma_complete(value);
+  in_dmc_dma_ = false;
 }
 
 void Cpu::hardware_interrupt() {

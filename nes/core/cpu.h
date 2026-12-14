@@ -71,6 +71,9 @@ class Cpu {
 
   // --- OAM DMA ($4014) ---
   void run_oam_dma();
+  // --- DMC sample fetch: halts the CPU on its next read cycle ---
+  void run_dmc_dma(u16 halted_addr);
+  bool in_dmc_dma_ = false;
 
   // --- interrupts ---
   void reset_sequence();

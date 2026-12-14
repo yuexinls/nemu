@@ -26,6 +26,7 @@ void usage(const char* argv0) {
       "  --fullscreen    start in fullscreen\n"
       "  --stretch       fill the window instead of pixel-perfect integer scaling\n"
       "  --no-pace       do not hold 60 fps (run as fast as possible)\n"
+      "  --mute          start with the sound off (M toggles it)\n"
       "  --help\n"
       "\n"
       "You can also drop a .nes file onto the window.\n"
@@ -35,6 +36,7 @@ void usage(const char* argv0) {
       "  A / B           X / Z                        B,Y / A,X (south/west = B, east/north = A)\n"
       "  Start / Select  Enter / Right Shift          Start / Back\n"
       "  Pause           P                            Reset: R\n"
+      "  Mute            M\n"
       "  Save/Load state F5 / F8 (slot 1-4: keys 1-4) Fast-forward: hold Tab\n"
       "  Fullscreen      F11                          Screenshot: F12 (.bmp)\n"
       "  Quit            Esc\n",
@@ -65,6 +67,8 @@ int main(int argc, char** argv) {
       config.integer_scale = false;
     } else if (arg == "--no-pace") {
       options.pace = false;
+    } else if (arg == "--mute") {
+      options.mute = true;
     } else if (!arg.empty() && arg[0] == '-') {
       std::fprintf(stderr, "unknown option: %s (try --help)\n", arg.c_str());
       return 2;

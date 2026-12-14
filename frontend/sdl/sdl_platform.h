@@ -44,6 +44,10 @@ class SdlPlatform final : public Platform {
   void set_title(const std::string& title) override;
   void toggle_fullscreen() override;
   void show_error(const std::string& message) override;
+  bool open_audio(int rate) override;
+  void queue_audio(const s16* frames, size_t count) override;
+  size_t audio_queued() override;
+  void clear_audio() override;
 
  private:
   static constexpr int kMaxPads = 4;
@@ -63,6 +67,7 @@ class SdlPlatform final : public Platform {
   SDL_Texture* texture_ = nullptr;
   int texture_w_ = 0, texture_h_ = 0;
   u64 frequency_ = 1;
+  u32 audio_device_ = 0;  // SDL_AudioDeviceID; 0 = no sound
 
   std::deque<Event> pending_;
   std::array<SDL_GameController*, kMaxPads> pads_{};

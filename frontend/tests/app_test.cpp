@@ -7,6 +7,7 @@
 // The App against a scripted fake platform and a real emulated NES: a key press
 // travels App -> InputMapper -> controller port -> `LDA $4016` in 6502 code.
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -355,6 +356,114 @@ int main(int, char**) {
       r.app.step();
       CHECK(contains(r.platform.title, "wrong size"));
       CHECK_EQ(r.nes.bus().read(0x6002), 0x00);                 // not loaded
+    }
+  }
+  // --- sound: queued per frame, rate control, mute, pause, fast-forward ---
+  {
+    // A 440 Hz square on pulse 1, then loop forever.
+    const std::string tone_rom = env.write_rom(
+        "tone.nes", {0xA9, 0x01, 0x8D, 0x15, 0x40, 0xA9, 0xBF, 0x8D, 0x00, 0x40, 0xA9, 0xFD, 0x8D, 0x02, 0x40, 0xA9,
+                     0x08, 0x8D, 0x03, 0x40, 0x4C, 0x14, 0x80});
+    {
+      Rig r(env);
+      CHECK_EQ(r.platform.audio_rate, 48000);
+      CHECK(r.app.audio_available());
+      CHECK(r.app.load_rom(tone_rom));
+      CHECK(r.platform.audio_clears >= 1);       // loading starts from an empty queue
+      r.app.step();
+      // primed with 1200 frames of silence, then one frame's worth (~800)
+      CHECK(r.platform.queued_frames > 1900 && r.platform.queued_frames < 2100);
+      for (int i = 0; i < 10; ++i) {
+        r.platform.play(800);
+        r.app.step();
+      }
+      bool sound = false;
+      for (s16 v : r.platform.audio) sound |= v != 0;
+      CHECK(sound);
+
+      // Rate control: a long queue slows production, a short one speeds it up.
+      auto produced_over = [&](u64 hold_queue_at, int frames) {
+        const size_t before = r.platform.audio.size();
+        for (int i = 0; i < frames; ++i) {
+          r.platform.queued_frames = hold_queue_at;
+          r.app.step();
+        }
+        return (r.platform.audio.size() - before) / 2;
+      };
+      produced_over(7000, 2);
+      CHECK(std::abs(r.app.audio_rate_scale() - (1 - App::kMaxRateAdjust)) < 1e-9);
+      const size_t slow = produced_over(7000, 120);
+      produced_over(1, 2);
+      // queue after this frame ~ 801 of a 2400 target: error ~ 0.67 -> scale ~ 1.0033
+      CHECK(r.app.audio_rate_scale() > 1.003 && r.app.audio_rate_scale() < 1.004);
+      const size_t fast = produced_over(1, 120);
+      CHECK(fast > slow + 400);                  // 1 % of 96000 frames ~ 960
+      const double expect_slow = 120 * 800.0 * (1 - App::kMaxRateAdjust);
+      CHECK(std::abs(static_cast<double>(slow) - expect_slow) < 900);
+
+      // A queue far too long (the app stalled) is dropped rather than played late.
+      const int clears = r.platform.audio_clears;
+      r.platform.queued_frames = 20000;
+      r.app.step();
+      CHECK_EQ(r.platform.audio_clears, clears + 1);
+
+      // Pause: nothing is produced or queued.
+      r.platform.tap(Key::P);
+      r.app.step();
+      size_t before = r.platform.audio.size();
+      for (int i = 0; i < 5; ++i) r.app.step();
+      CHECK_EQ(r.platform.audio.size(), before);
+      r.platform.tap(Key::P);
+      r.app.step();
+
+      // Fast-forward: silent, and no backlog afterwards.
+      r.platform.key_down(Key::Tab);
+      before = r.platform.audio.size();
+      for (int i = 0; i < 5; ++i) r.app.step();
+      CHECK_EQ(r.platform.audio.size(), before);
+      r.platform.key_up(Key::Tab);
+      r.platform.queued_frames = 2400;
+      r.app.step();
+      CHECK((r.platform.audio.size() - before) / 2 < 900);
+
+      // Mute: the queue is cut at once and stays empty until unmuted.
+      const int clears2 = r.platform.audio_clears;
+      r.platform.tap(Key::M);
+      r.app.step();
+      CHECK(r.app.muted());
+      CHECK(contains(r.platform.title, "Sound off"));
+      CHECK_EQ(r.platform.audio_clears, clears2 + 1);
+      before = r.platform.audio.size();
+      for (int i = 0; i < 5; ++i) r.app.step();
+      CHECK_EQ(r.platform.audio.size(), before);
+      r.platform.tap(Key::M);
+      r.app.step();
+      CHECK(!r.app.muted());
+      CHECK(r.platform.audio.size() > before);
+    }
+    {
+      Rig r(env);  // no audio device: runs silently
+      r.platform.has_audio = false;
+      App app(r.platform, r.nes, App::Options{false, env.data()});
+      CHECK(!app.audio_available());
+      CHECK(app.load_rom(tone_rom));
+      for (int i = 0; i < 5; ++i) app.step();
+      CHECK(r.platform.audio.empty());
+      r.platform.tap(Key::M);
+      r.platform.tap(Key::M);
+      app.step();
+      CHECK(contains(r.platform.title, "no audio device"));
+    }
+    {
+      FakePlatform platform;  // --mute
+      nes::Nes n;
+      App::Options o{false, env.data()};
+      o.mute = true;
+      App app(platform, n, o);
+      CHECK(app.load_rom(tone_rom));
+      for (int i = 0; i < 5; ++i) app.step();
+      CHECK(app.muted());
+      CHECK(platform.audio.empty());
     }
   }
   return test_exit_code("app_test");

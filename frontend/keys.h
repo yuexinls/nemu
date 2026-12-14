@@ -14,7 +14,7 @@ enum class Key {
   Unknown,
   Up, Down, Left, Right, W, A, S, D,
   Z, X, Return, RShift,
-  Escape, Tab, P, R,
+  Escape, Tab, P, R, M,
   F5, F8, F11, F12,
   Num1, Num2, Num3, Num4,
   Count_  // keep last

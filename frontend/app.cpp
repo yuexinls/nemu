@@ -6,6 +6,7 @@
 
 #include "frontend/app.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -39,7 +40,13 @@ bool write_file(const std::string& path, const std::vector<u8>& data) {
 }  // namespace
 
 App::App(Platform& platform, Console& console, Options options)
-    : platform_(platform), console_(console), options_(std::move(options)) {}
+    : platform_(platform), console_(console), options_(std::move(options)) {
+  muted_ = options_.mute;
+  const int rate = console_.audio_sample_rate();
+  audio_open_ = rate > 0 && platform_.open_audio(rate);
+  audio_target_ = static_cast<size_t>(rate * kAudioTargetSeconds);
+  audio_buf_.resize(2 * 4096);
+}
 
 App::~App() { flush_save_ram(); }
 
@@ -60,6 +67,9 @@ bool App::load_rom(const std::string& path) {
   input_.clear_all();
   pacer_.reset();
   frames_since_ram_check_ = 0;
+  while (console_.drain_audio(audio_buf_.data(), 4096) > 0) {
+  }
+  platform_.clear_audio();
   notify("Loaded " + fs::path(path).filename().string());
 
   saved_ram_.clear();
@@ -142,6 +152,11 @@ void App::hotkey(Key k) {
     case Key::P:
       paused_ = !paused_;
       notify(paused_ ? "Paused" : "Resumed");
+      break;
+    case Key::M:
+      muted_ = !muted_;
+      if (muted_) platform_.clear_audio();
+      notify(muted_ ? "Sound off" : audio_open_ ? "Sound on" : "Sound on (no audio device)");
       break;
     case Key::R:
       if (!has_rom()) return notify("No game loaded");
@@ -231,6 +246,27 @@ void App::update_title(u64 now) {
   }
 }
 
+void App::pump_audio() {
+  const bool play = audio_open_ && !muted_ && !fast_forward_;
+  if (play && platform_.audio_queued() == 0) {  // starved (start, after a pause): prime it
+    std::vector<s16> silence(2 * (audio_target_ / 2), 0);
+    platform_.queue_audio(silence.data(), audio_target_ / 2);
+  }
+  for (size_t n; (n = console_.drain_audio(audio_buf_.data(), 4096)) > 0;)
+    if (play) platform_.queue_audio(audio_buf_.data(), n);
+  if (!play) return;
+
+  size_t queued = platform_.audio_queued();
+  if (queued > 4 * audio_target_) {  // far behind (the window was dragged, a breakpoint...): skip ahead
+    platform_.clear_audio();
+    queued = 0;
+  }
+  const double error = (static_cast<double>(audio_target_) - static_cast<double>(queued)) /
+                       static_cast<double>(audio_target_);
+  rate_scale_ = 1.0 + kMaxRateAdjust * std::clamp(error, -1.0, 1.0);
+  console_.set_audio_rate_scale(rate_scale_);
+}
+
 bool App::step() {
   Event e;
   while (platform_.poll_event(e)) handle(e);
@@ -243,6 +279,7 @@ bool App::step() {
     for (int port = 0; port < InputMapper::kPorts; ++port) console_.set_input(port, input_.mask(port));
     const int frames = fast_forward_ ? kFastForwardFactor : 1;
     for (int i = 0; i < frames; ++i) console_.run_frame();
+    pump_audio();
     frames_since_ram_check_ += frames;
     if (frames_since_ram_check_ >= kSaveRamCheckFrames) {
       frames_since_ram_check_ = 0;

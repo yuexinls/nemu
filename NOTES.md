@@ -17,27 +17,35 @@ headless; anything needing SDL/MSVC must be confirmed on the user's machine.
 | 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests |
 | 6. Controllers + frontend | done. User-verified on Windows with real games (Super Mario Bros., Ice Climber): video, keyboard, gamepad, F5/F8 + slots, F11, F12 (.bmp), pacing all fine. SDL glue + CMake frontend option now confirmed working |
 | 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
-| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | not started (frame sequencer + length counters exist) |
+| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
 | 9. Accuracy pass (remaining blargg: apu_test, dmc_dma, ...) | not started (mmc3_test done in M7) |
 | 10. Polish: debugger views, config, PNG screenshots | not started (battery saves done in M7) |
 
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (113 in ctest with all ROM folders present; 13 without any test ROMs)
-- 12 unit-test programs: archive, cartridge (incl. battery RAM via the Console
+## Tests (114 in ctest with all ROM folders present; 14 without any test ROMs)
+- 13 unit-test programs: archive, resampler (sample counts, DC gain, pass band,
+  >60 dB rejection of tones that would alias), cartridge (incl. battery RAM via the Console
   interface), mapper (every mapper's banking, mirroring, RAM enable/protect, IRQ
   counters, CHR latches, bus conflicts; plus a save-state round trip of every
   mapper, saved mid-count / with an IRQ pending), cpu (interrupts, DMA, NMI), ppu
   (registers, timing, VRAM, open-bus decay, sprite-fetch dots on the PPU address
   bus), ppu_render (pixel-exact: scrolling,
-  attributes, sprites, flips, priority, 8x16, 8-sprite limit, sprite 0), apu,
+  attributes, sprites, flips, priority, 8x16, 8-sprite limit, sprite 0), apu
+  (frame sequencer, length counters; pulse pitch/duty/phase/sweep incl. muting
+  and the reload flag; envelopes; triangle linear counter; noise LFSR lengths in
+  both modes; DMC output unit, reader, IRQ, looping, address wrap; the DMC stall
+  through a real CPU on both cycle parities; mixer formulas; output path: pitch
+  of a 440 Hz square, DC removal, 48 kHz rate, rate scale; save-state round trip),
   controller (shift-register protocol, strobe, open-bus bits, real 6502 code
   reading $4016), and the frontend: frame_pacer, input_map, bmp, app (a scripted
   fake Platform + a real Nes: keypress -> controller -> LDA $4016, pause,
   fast-forward, reset, save/load state, slots, screenshots, drag-and-drop, errors,
   battery saves: read at load, written after a second of play / on quit / on ROM
-  switch / on destruction, wrong-size file ignored).
+  switch / on destruction, wrong-size file ignored; sound: priming, rate control
+  both ways, dropping a stale queue, silence while paused / fast-forwarding /
+  muted, M key, --mute, no audio device).
 - nestest trace comparison (`nestest_runner`), nestest files are in the repo.
 - blargg ROMs, NOT redistributed (git-ignored). Put the .nes files, flat, in:
   `nes/tests/roms/blargg/`  (suite v1: instr_test-v5 singles, instr_timing, cpu_interrupts_v2 singles; 23 ROMs)
@@ -62,6 +70,15 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Mutation testing is how tests were validated: break the code on purpose, make
   sure a test fails. Repeat this for any new feature. (It found several weak
   tests so far: DMA parity, vertical wrap, fine X, palette-read decay timing.)
+  M8: 72 audio mutants (APU units, DMC, mixer, filters, resampler, CPU stall,
+  App audio logic) against the unit tests: all killed except 2 equivalent ones
+  (noise output from LFSR bit 1 = the same sequence one step later; the FIR
+  normalization changes DC gain by 0.009%). It found: untested sequencer
+  direction/phase, sweep reload flag and shift 0, envelope divider reload, the
+  5-step immediate quarter clock, triangle control reload, the noise long-mode
+  length and envelope, the DMC 126 ceiling, and two broken tests (a save-state
+  test that silenced the channels it meant to compare; a stall test that
+  accepted 3 or 4 instead of pinning both parities).
   M7: 72 mapper/PPU mutants + 9 battery-save mutants against the unit tests alone
   (no ROMs): all killed except one equivalent mutant (MMC3 `irq_reload_` in the
   rev B path; commented in mmc3.cpp). It found: untested high bank bits on
@@ -132,7 +149,43 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - (All of the following were eyeballed and confirmed by the user.) Things checked on first real run: window opens at 3x, picture is crisp and not
   blurred, keyboard + gamepad work, no tearing/stutter, title shows ~60.1 fps,
   drag-and-drop loads, F5/F8 round trip, F12 writes a .bmp beside the ROM, closing
-  the window exits cleanly. No audio yet (M8).
+  the window exits cleanly.
+
+## Audio (M8)
+- `Apu` (nes/core/apu.*): pulse x2 (duty sequencer counts down from 0 after a
+  $4003 write; envelope; sweep, whose target mutes the channel even while the
+  sweep is disabled; pulse 1 negates with ones' complement), triangle (timer at
+  CPU rate, linear counter; holds its level when stopped: no click), noise
+  (15-bit LFSR, tap 1 or 6), DMC (output unit, memory reader, IRQ, loop, $4011).
+  Pulse/noise timers run at half the CPU rate. Frame sequencer: quarter frames
+  clock envelopes + linear counter, half frames lengths + sweeps; a 5-step $4017
+  write clocks both at once.
+- DMC fetch = CPU-side DMA (`Cpu::run_dmc_dma`), taken before the next READ cycle
+  (writes cannot be halted): halt + dummy (both repeat the halted read, side
+  effects included) + alignment if needed + fetch = 3 or 4 cycles. Simplified on
+  purpose: interplay with OAM DMA (should cost 2 there), load vs reload timing,
+  and other dmc_dma ROM details are M9.
+- Mixer: the nonlinear formulas as tables (pulse 95.52/(8128/n+100), tnd
+  163.67/(24329/n+100), n = 3T + 2N + D). Then the console's analog stages at CPU
+  rate: high-pass 90 Hz, high-pass 440 Hz, low-pass 14 kHz (first-order each).
+  The triangle idles at level 15, so power_on starts the filters settled on that
+  DC level (otherwise every ROM load pops).
+- `common/resampler.h` (console-agnostic): box-average into 4 x 48 kHz with
+  fractional bin edges, then a 64-tap Blackman-windowed sinc (cutoff 0.45 x
+  48 kHz) keeping 1 sample in 4. Measured: 15 kHz passes at -0.1 dB, 37 kHz
+  aliases arrive ~80 dB down. Output s16 stereo (mono duplicated), FIFO capped
+  at 65536 frames. Not in save states (not machine state).
+- Console API: `audio_sample_rate()` (48000), `drain_audio()`,
+  `set_audio_rate_scale()`. Platform API: `open_audio/queue_audio/audio_queued/
+  clear_audio` (defaults: no sound). SDL: `SDL_QueueAudio`, 512-sample device
+  buffer, SDL converts if the device wants another format.
+- App: queues each frame's samples; target queue 50 ms; rate scale = 1 + 0.5% x
+  (target - queued) / target, clamped; primes 25 ms of silence when the queue
+  is empty; drops a queue > 4 x target; silent while paused / fast-forwarding /
+  muted (M, --mute). Video pacing stays the master clock.
+- Cost: about 11% of emulation time unoptimized, ~14x real time overall at -O2.
+- Listening check done in the sandbox: a tune rendered through the real path
+  had every spectral peak at the expected note frequency.
 
 ## Architecture
 - `common/`: types, `Archive` (one `serialize()` per component, saves and loads),
@@ -159,14 +212,16 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   .tmp file + rename. A shorter file fills the start; a larger one is ignored.
 - Components raise interrupts via the Bus; the CPU pulls them. Nothing holds a
   CPU pointer. The Ppu owns its framebuffer (heap, 256x240 0x00RRGGBB; not saved
-  in states). Save state format version 3 (rom hash checked).
+  in states). Save state format version 4 (rom hash checked; 4 = APU channels).
 
 ## Known gaps / TODOs
 - Frontend TODO: screenshots as PNG (not JPG: lossy artifacts ruin pixel art; needs a small
-  PNG/deflate writer, no zlib dependency), no audio (M8), no rewind, no config file, no debugger views, no 8:7 pixel
+  PNG/deflate writer, no zlib dependency), no rewind, no config file, no debugger views, no 8:7 pixel
   aspect option.
-- APU: only frame sequencer, length counters, $4015. No waveforms/envelopes/
-  sweep/linear counter/DMC (nor DMC DMA stalls / DMC IRQ) -> M8.
+- APU (for M9): DMC DMA timing details (see Audio), $4015/length-counter corner
+  cases that blargg's apu_test checks (writes landing on a clock, etc.), no
+  expansion audio (VRC6, Sunsoft 5B, MMC5, N163), NTSC tables only. No audio
+  while fast-forwarding (by design), no volume control beyond mute.
 - License: MPL 2.0. Every .cpp/.h starts with the 5-line `// Copyright (c) 2026
   Nemu ...` notice (CMakeLists.txt, Makefile, .py: same text with `#`). New files
   must get it too; gen_palette.py emits it into palette.h.

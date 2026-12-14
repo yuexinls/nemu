@@ -56,7 +56,7 @@ add_executable(holymapperel_runner nes/tests/holymapperel_runner.cpp)
 target_link_libraries(holymapperel_runner PRIVATE nes_core)
 
 foreach(t nes/tests/cartridge_test nes/tests/mapper_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test
-         nes/tests/controller_test common/tests/archive_test
+         nes/tests/controller_test common/tests/archive_test common/tests/resampler_test
          frontend/tests/frame_pacer_test frontend/tests/input_map_test frontend/tests/bmp_test frontend/tests/app_test)
   get_filename_component(name ${t} NAME)
   add_executable(${name} ${t}.cpp)

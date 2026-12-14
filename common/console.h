@@ -35,9 +35,13 @@ class Console {
   virtual void run_frame() = 0;
   virtual VideoFrame video() const = 0;
 
-  // Interleaved stereo s16. `max_frames` counts stereo pairs.
+  // Interleaved stereo s16. `max_frames` counts stereo pairs. The console keeps
+  // producing while it runs; samples not drained are eventually dropped.
   virtual int audio_sample_rate() const = 0;
   virtual size_t drain_audio(s16* dst, size_t max_frames) = 0;
+  // Audio/video sync: >1 makes the console produce slightly more samples per
+  // emulated second (frontends keep this within about +-0.5%).
+  virtual void set_audio_rate_scale(double scale) { (void)scale; }
 
   // Bitmask whose bit layout is documented per console.
   virtual void set_input(int port, u32 buttons) = 0;

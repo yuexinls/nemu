@@ -26,7 +26,8 @@ The first configure downloads and builds SDL2 unless it is already installed
 (vcpkg works too). Supported mappers: 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66,
 69, 78, 118, 180, which covers most of the licensed library (not MMC5 or the
 Konami VRC boards). Battery saves are kept in a `.sav` file beside the ROM.
-No sound yet.
+Sound is on by default (M mutes, `--mute` starts muted; silent while
+fast-forwarding).
 If the frontend fails to configure, the emulator core and all tests are unaffected:
 just leave `NEMU_BUILD_FRONTEND` off.
 
@@ -36,12 +37,13 @@ just leave `NEMU_BUILD_FRONTEND` off.
 | A / B | X / Z | east,north / south,west |
 | Start / Select | Enter / Right Shift | Start / Back |
 | Pause / Reset | P / R | |
+| Mute | M | |
 | Save / load state | F5 / F8 (slot 1-4: keys 1-4) | |
 | Fast-forward | hold Tab | |
 | Fullscreen / screenshot | F11 / F12 | |
 | Quit | Esc | |
 
-Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--help`.
+Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--mute`, `--help`.
 
 ## License
 Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).
