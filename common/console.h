@@ -38,6 +38,17 @@ class Console {
 
   virtual void save_state(std::vector<u8>& out) = 0;
   virtual bool load_state(const std::vector<u8>& in) = 0;
+
+  // Battery-backed cartridge memory: the game's own save file, which the
+  // frontend keeps on disk between sessions. Empty if the cartridge has none.
+  virtual std::vector<u8> save_ram() const { return {}; }
+  // Restores it from a kept file. A file shorter than the memory fills its
+  // start (the rest is left as is); false if there is no such memory or the
+  // file is larger than it (probably a different game's).
+  virtual bool load_save_ram(const std::vector<u8>& data) {
+    (void)data;
+    return false;
+  }
 };
 
 }  // namespace emu

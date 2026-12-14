@@ -6,6 +6,7 @@
 #include "nes/core/bus.h"
 #include "nes/core/cartridge.h"
 #include "nes/core/cpu.h"
+#include "nes/core/mapper.h"
 
 namespace emu::nes {
 
@@ -28,6 +29,11 @@ class Nes final : public Console {
   void set_input(int port, u32 buttons) override { bus_.set_buttons(port, buttons); }
   void save_state(std::vector<u8>& out) override;
   bool load_state(const std::vector<u8>& in) override;
+  std::vector<u8> save_ram() const override;
+  bool load_save_ram(const std::vector<u8>& data) override;
+
+  // Hardware-revision switches; take effect at the next load().
+  MapperOptions& options() { return options_; }
 
   // Direct access for tests and the debugger.
   Cpu& cpu() { return cpu_; }
@@ -39,6 +45,7 @@ class Nes final : public Console {
  private:
   bool restore(const std::vector<u8>& in);
 
+  MapperOptions options_;
   Bus bus_;
   Cpu cpu_;
   std::unique_ptr<Cartridge> cart_;

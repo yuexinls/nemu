@@ -3,6 +3,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 #include "common/tests/test_util.h"
 #include "frontend/app.h"
@@ -295,6 +296,60 @@ int main(int, char**) {
     CHECK(r.app.load_rom(counter_rom));
     for (int i = 0; i < 10; ++i) r.app.step();
     CHECK_EQ(r.platform.total_slept, 0);
+  }
+  // --- battery saves: <rom>.sav is read at load and written back when it changes ---
+  {
+    // STA $6000 with $5A once, then loop forever.
+    auto battery_rom = test::make_nrom({0xA9, 0x5A, 0x8D, 0x00, 0x60, 0x4C, 0x05, 0x80});
+    battery_rom[6] |= 0x02;
+    const fs::path rom_path = env.dir / "zelda.nes";
+    std::ofstream(rom_path, std::ios::binary)
+        .write(reinterpret_cast<const char*>(battery_rom.data()), static_cast<std::streamsize>(battery_rom.size()));
+    const fs::path sav = fs::path(env.data()) / "zelda.sav";
+    auto read_sav = [&] {
+      std::ifstream f(sav, std::ios::binary);
+      return std::vector<u8>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    };
+    {
+      Rig r(env);
+      CHECK(r.app.load_rom(rom_path.string()));
+      CHECK(r.app.save_ram_path() == sav.string());
+      r.app.step();
+      CHECK(!fs::exists(sav));                                  // changed, but not checked yet
+      for (int i = 1; i < App::kSaveRamCheckFrames; ++i) r.app.step();
+      CHECK(fs::exists(sav));                                   // written after a second of play
+      CHECK_EQ(read_sav().size(), 8192u);
+      CHECK_EQ(read_sav()[0], 0x5A);
+      CHECK(!fs::exists(sav.string() + ".tmp"));
+      r.nes.bus().write(0x6002, 0x33);
+      r.platform.tap(Key::Escape);
+      CHECK(!r.app.step());                                     // quitting writes it at once
+      CHECK_EQ(read_sav()[2], 0x33);
+    }
+    {
+      Rig r(env);
+      CHECK(r.app.load_rom(rom_path.string()));
+      CHECK_EQ(r.nes.bus().read(0x6002), 0x33);                 // restored before the first frame
+      r.nes.bus().write(0x6003, 0x44);
+    }                                                           // destroying the App writes it
+    CHECK_EQ(read_sav()[3], 0x44);
+    {
+      Rig r(env);
+      CHECK(r.app.load_rom(rom_path.string()));
+      r.nes.bus().write(0x6004, 0x55);
+      CHECK(r.app.load_rom(counter_rom));                       // switching games writes the old one
+      CHECK_EQ(read_sav()[4], 0x55);
+      for (int i = 0; i < 2 * App::kSaveRamCheckFrames; ++i) r.app.step();
+      CHECK(!fs::exists(fs::path(env.data()) / "counter.sav"));  // no battery: never a .sav
+    }
+    {
+      std::ofstream(sav, std::ios::binary | std::ios::trunc).write(std::string(16384, '\x01').data(), 16384);
+      Rig r(env);
+      CHECK(r.app.load_rom(rom_path.string()));
+      r.app.step();
+      CHECK(contains(r.platform.title, "wrong size"));
+      CHECK_EQ(r.nes.bus().read(0x6002), 0x00);                 // not loaded
+    }
   }
   return test_exit_code("app_test");
 }

@@ -1,5 +1,7 @@
 #include "nes/core/nes.h"
 
+#include <algorithm>
+
 namespace emu::nes {
 
 namespace {
@@ -10,7 +12,7 @@ constexpr u32 kStateVersion = 3;
 Nes::Nes() : cpu_(bus_) {}
 
 bool Nes::load(const u8* data, size_t size, std::string& error) {
-  auto cart = Cartridge::load(data, size, error);
+  auto cart = Cartridge::load(data, size, options_, error);
   if (!cart) return false;
   cart_ = std::move(cart);
   bus_.attach(cart_.get());
@@ -69,6 +71,18 @@ bool Nes::load_state(const std::vector<u8>& in) {
   if (restore(in)) return true;
   restore(backup);
   return false;
+}
+
+std::vector<u8> Nes::save_ram() const {
+  const std::vector<u8>* ram = cart_ ? cart_->battery_ram() : nullptr;  // (unique_ptr: non-const access)
+  return ram ? *ram : std::vector<u8>{};
+}
+
+bool Nes::load_save_ram(const std::vector<u8>& data) {
+  std::vector<u8>* ram = cart_ ? cart_->battery_ram() : nullptr;
+  if (!ram || data.size() > ram->size()) return false;
+  std::copy(data.begin(), data.end(), ram->begin());
+  return true;
 }
 
 }  // namespace emu::nes

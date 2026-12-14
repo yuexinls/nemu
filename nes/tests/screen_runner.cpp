@@ -17,23 +17,11 @@
 #include <vector>
 
 #include "nes/core/nes.h"
+#include "nes/tests/screen_text.h"
 
 namespace {
 
-std::string scrape(const emu::nes::Bus& bus) {
-  std::string out;
-  for (int row = 0; row < 30; ++row) {
-    std::string line;
-    for (int col = 0; col < 32; ++col) {
-      const emu::u8 t = bus.ppu().peek_nametable(static_cast<emu::u16>(0x2000 + row * 32 + col));
-      line.push_back(t >= 0x20 && t < 0x7F ? static_cast<char>(t) : ' ');
-    }
-    while (!line.empty() && line.back() == ' ') line.pop_back();
-    out += line + "\n";
-  }
-  while (out.size() >= 2 && out[out.size() - 1] == '\n' && out[out.size() - 2] == '\n') out.pop_back();
-  return out;
-}
+std::string scrape(const emu::nes::Bus& bus) { return test::scrape_screen(bus); }
 
 bool has_verdict(const std::string& text) {
   std::string lower = text;

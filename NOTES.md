@@ -2,9 +2,11 @@
 
 Series goal: C++20 emulators for Nintendo consoles, oldest first. Accuracy-first.
 Currently: **NES**. Constraints of the AI-assisted workflow: no network in the
-sandbox, files don't persist between sessions, no window can be opened there,
-no CMake and no SDL there. The core is built and verified headless; anything
-needing SDL/CMake/MSVC must be confirmed on the user's machine.
+sandbox (except package registries), files don't persist between sessions, no
+window can be opened there, no SDL there. CMake is NOT preinstalled but
+`pip install --break-system-packages cmake` works (since M7 the CMake build and
+ctest are verified in the sandbox with GCC). The core is built and verified
+headless; anything needing SDL/MSVC must be confirmed on the user's machine.
 
 ## Status
 | Milestone (original plan numbering) | State |
@@ -12,29 +14,47 @@ needing SDL/CMake/MSVC must be confirmed on the user's machine.
 | 1. Scaffolding, ROM loader, core interface | done |
 | 2. CPU: all 256 opcodes incl. unofficial; nestest | done: 8991/8991 trace lines identical |
 | 3. blargg instr_test-v5, instr_timing, cpu_interrupts_v2 | done: 23/23 (user confirmed on Windows/MSVC) |
-| 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests (user has NOT yet run these on Windows) |
-| 6. Controllers + frontend | controllers done+tested; frontend library done+tested; **SDL2 glue written but never compiled against real SDL** (sandbox has none) |
-| 7. Mappers 1,2,3,4,7 (then 9/10 ...) | **next** (needed to run most commercial games) |
+| 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests |
+| 6. Controllers + frontend | done. User-verified on Windows with real games (Super Mario Bros., Ice Climber): video, keyboard, gamepad, F5/F8 + slots, F11, F12 (.bmp), pacing all fine. SDL glue + CMake frontend option now confirmed working |
+| 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
 | 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | not started (frame sequencer + length counters exist) |
-| 9. Accuracy pass (remaining blargg: apu_test, dmc_dma, mmc3_test, ...) | not started |
-| 10. Polish: battery saves, debugger views, config | not started |
+| 9. Accuracy pass (remaining blargg: apu_test, dmc_dma, ...) | not started (mmc3_test done in M7) |
+| 10. Polish: debugger views, config, PNG screenshots | not started (battery saves done in M7) |
 
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (65 in ctest)
-- 11 unit-test programs: archive, cartridge, cpu (interrupts, DMA, NMI), ppu
-  (registers, timing, VRAM, open-bus decay), ppu_render (pixel-exact: scrolling,
+## Tests (113 in ctest with all ROM folders present; 13 without any test ROMs)
+- 12 unit-test programs: archive, cartridge (incl. battery RAM via the Console
+  interface), mapper (every mapper's banking, mirroring, RAM enable/protect, IRQ
+  counters, CHR latches, bus conflicts; plus a save-state round trip of every
+  mapper, saved mid-count / with an IRQ pending), cpu (interrupts, DMA, NMI), ppu
+  (registers, timing, VRAM, open-bus decay, sprite-fetch dots on the PPU address
+  bus), ppu_render (pixel-exact: scrolling,
   attributes, sprites, flips, priority, 8x16, 8-sprite limit, sprite 0), apu,
   controller (shift-register protocol, strobe, open-bus bits, real 6502 code
   reading $4016), and the frontend: frame_pacer, input_map, bmp, app (a scripted
   fake Platform + a real Nes: keypress -> controller -> LDA $4016, pause,
-  fast-forward, reset, save/load state, slots, screenshots, drag-and-drop, errors).
+  fast-forward, reset, save/load state, slots, screenshots, drag-and-drop, errors,
+  battery saves: read at load, written after a second of play / on quit / on ROM
+  switch / on destruction, wrong-size file ignored).
 - nestest trace comparison (`nestest_runner`), nestest files are in the repo.
 - blargg ROMs, NOT redistributed (git-ignored). Put the .nes files, flat, in:
   `nes/tests/roms/blargg/`  (suite v1: instr_test-v5 singles, instr_timing, cpu_interrupts_v2 singles; 23 ROMs)
   `nes/tests/roms/blargg2/` (suite v2: ppu_vbl_nmi 10, vbl_nmi_timing 7, sprite_hit_tests 11, oam_read, ppu_open_bus; 30 ROMs)
-  All are mapper 0. Tests are skipped if the folders are missing.
+  `nes/tests/roms/blargg3/` (mmc3_test: 1-clocking .. 6-MMC6; 7 ROMs, mapper 4)
+  `nes/tests/roms/holymapperel/` (Damian Yerrick's Holy Mapperel `testroms/`: 40 ROMs, M*.nes)
+  Tests are skipped if the folders are missing.
+- MMC3 revisions: 1-5 and 5-MMC3 test the newer (rev B) IRQ behaviour, the default.
+  6-MMC3_alt and 6-MMC6 need the original behaviour: `blargg_runner --mmc3-alt`
+  (sets `MapperOptions::mmc3_old_irq`). Each revision fails the other's ROMs; expected.
+- `holymapperel_runner`: the ROMs print a report on screen (same nametable scraper
+  as screen_runner, `nes/tests/screen_text.h`; tiles 1-26 = A-Z). Expectations come
+  from the FILE NAME, which encodes the board:
+  `M<mapper>[.<submapper>]_P<prg>K[_C<chr rom>K|_CR<chr ram>K][_S<save>K|_W<work ram>K][_V|_H...]`.
+  Checks: mapper number line, "<prg>K PRG ROM", "PRG RAM OK" (or "MISSING" when the
+  name has no _S/_W), "CHR ROM OK"/"CHR RAM OK", "DETAILED TEST RESULT: 0000".
+  CMake names the tests with NAME_WLE (not NAME_WE: `M78.3_...` contains a dot).
 - `blargg_runner`: the $6000 protocol (incl. the $81 delayed-reset case).
 - `screen_runner`: the 2005-era ROMs (vbl_nmi_timing, sprite_hit_tests) report on
   screen; it scrapes ASCII tile indices out of nametable 0 (no rendering needed),
@@ -42,6 +62,12 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Mutation testing is how tests were validated: break the code on purpose, make
   sure a test fails. Repeat this for any new feature. (It found several weak
   tests so far: DMA parity, vertical wrap, fine X, palette-read decay timing.)
+  M7: 72 mapper/PPU mutants + 9 battery-save mutants against the unit tests alone
+  (no ROMs): all killed except one equivalent mutant (MMC3 `irq_reload_` in the
+  rev B path; commented in mmc3.cpp). It found: untested high bank bits on
+  AxROM/Color Dreams/GxROM, MMC1 reset(), MMC2 exact-row latch, FME-7 counter
+  bytes/enable/RAM write-protect/$6000 ROM bits, a save-state check that missed
+  CHR RAM and IRQ state, no unit test of sprite-fetch dots, and dead code.
 
 ## Timing model decisions (all calibrated/verified against blargg ROMs; change with care)
 - One CPU cycle = begin (cycles++, APU tick, N PPU dots) -> bus access -> end
@@ -72,8 +98,15 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Per-dot background pipeline (16-bit shifters, fetches at the hardware dots,
   coarse-X/fine-Y increments, t->v copies at 257 and 261/280-304), odd-frame skip.
 - Sprites: evaluation in ONE step at dot 65 (not cycle-exact, incl. the buggy
-  overflow scan), pattern fetch at dots 257-320 through the real pattern-table
-  read path (needed for MMC3 A12 counting), 8 output units, lowest slot wins.
+  overflow scan), 8 output units, lowest slot wins. Fetches in dots 257-320 are
+  at their hardware dots, through the real pattern-table read path: each 8-dot
+  slot = garbage NT fetches at +0 and +2, pattern low at +4, high at +6
+  (`fetch_sprite_low/high`, state `sprite_addr_`/`sprite_lo_` is saved). So the
+  first A12 rise of a line (sprites at $1000) is at dot 261. Empty slots fetch
+  tile $FF. This exact timing is what makes mmc3_test 4-scanline_timing pass.
+- Every address the PPU puts on its bus below $3F00 is reported to mappers that
+  ask for it (`Mapper::ppu_address`), including the $2006/$2007 address after its
+  post-increment (needed by mmc3_test 3-A12_clocking).
 - Sprite 0 hit is raised at the dot where the pixel is produced.
 - Palette: a fixed FCEUX-style 64-colour table (`kPalette`); emphasis bits are
   ignored; greyscale is implemented. Frontend/palette choice is a TODO.
@@ -86,10 +119,10 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   abstract `Platform` (events, present, clock, sleep, title, fullscreen, errors).
 - `frontend/sdl/` (`sdl_platform.cpp`, `main.cpp`) is the ONLY code that touches SDL2:
   a thin translation layer, ~430 lines incl. main.cpp, opt-in via `-DNEMU_BUILD_FRONTEND=ON`.
-  UNVERIFIED against real SDL: the sandbox has none. `make sdl-syntax-check`
-  type-checks it against `tools/mock_sdl/SDL.h`, a hand-written stand-in made from
-  the same memory as the glue: it catches typos, not API misuse.
-- Things to eyeball on first real run: window opens at 3x, picture is crisp and not
+  Verified against real SDL2 on the user's Windows machine (M6). The sandbox has
+  no SDL: `make sdl-syntax-check` type-checks it against `tools/mock_sdl/SDL.h`,
+  a hand-written stand-in: it catches typos, not API misuse.
+- (All of the following were eyeballed and confirmed by the user.) Things checked on first real run: window opens at 3x, picture is crisp and not
   blurred, keyboard + gamepad work, no tearing/stutter, title shows ~60.1 fps,
   drag-and-drop loads, F5/F8 round trip, F12 writes a .bmp beside the ROM, closing
   the window exits cleanly. No audio yet (M8).
@@ -99,14 +132,32 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   `Console` interface (load/reset/run_frame/video/audio/input/save_state).
 - `nes/core/`: `Cpu` (per-cycle bus accesses; each access = begin/end cycle),
   `Bus` (decode + clock + NMI/IRQ lines + DMA request), `Ppu`, `Apu`,
-  `Cartridge`/`Mapper` (NROM only so far), `Nes` (Console impl), `trace`.
+  `Cartridge`/`Mapper`, `Nes` (Console impl), `trace`.
+- Mappers (`nes/core/mappers/`): `Mapper` base has banking helpers that wrap
+  modulo the memory size; optional services are opt-in flags: `wants_cpu_cycles`
+  (FME-7 counter), `wants_ppu_address` (MMC3 A12). Revision switches live in
+  `MapperOptions` (`Nes::options()`, take effect at the next load). Files: nrom,
+  simple_mappers (2, 3, 7, 11, 28, 34, 66, 78, 180), mmc1, mmc2 (9, 10), mmc3
+  (4, 118), fme7 (69; the 5B sound is not emulated).
+  Mapper details learned the hard way: MMC1 ignores the second write of a
+  read-modify-write (consecutive cycles); mapper 34 is BNROM with CHR RAM and
+  NINA-001 with CHR ROM (or submapper); mapper 78 defaults to submapper 3 (Holy
+  Diver, H/V mirroring); mapper 28 (Action 53): in the single-screen modes the
+  page is mode-register bit 0, and bit 4 of a write to register $00/$01 updates
+  that bit (found by experiment against Holy Mapperel); power-on state must make
+  the reset vector reachable.
+- Battery saves: `Console::save_ram()/load_save_ram()` (default: none). `Nes`
+  exposes the PRG RAM block when the header's battery bit is set. `App` keeps
+  `<rom stem>.sav` (in `data_dir` if set, else beside the ROM), written via a
+  .tmp file + rename. A shorter file fills the start; a larger one is ignored.
 - Components raise interrupts via the Bus; the CPU pulls them. Nothing holds a
   CPU pointer. The Ppu owns its framebuffer (heap, 256x240 0x00RRGGBB; not saved
-  in states). Save state format version 2 (rom hash checked).
+  in states). Save state format version 3 (rom hash checked).
 
 ## Known gaps / TODOs
-- Frontend: no audio (M8), no rewind, no config file, no debugger views, no 8:7 pixel
-  aspect option, no battery (SRAM) saves (needs mappers, M7/M10). SDL glue unverified.
+- Frontend TODO: screenshots as PNG (not JPG: lossy artifacts ruin pixel art; needs a small
+  PNG/deflate writer, no zlib dependency), no audio (M8), no rewind, no config file, no debugger views, no 8:7 pixel
+  aspect option.
 - APU: only frame sequencer, length counters, $4015. No waveforms/envelopes/
   sweep/linear counter/DMC (nor DMC DMA stalls / DMC IRQ) -> M8.
 - PPU: sprite evaluation not cycle-exact; $2004/$2007 behaviour *during rendering*
@@ -115,7 +166,9 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Unstable unofficial opcodes (XAA $8B, LXA $AB, SHA/SHX/SHY/TAS) use the
   common emulated behaviour; blargg excludes most of them.
 - Save states are host-endian. Power-on RAM is zeroed (real HW is unspecified).
-- Only mapper 0 exists; any other mapper is a clean "not supported" error.
+- Mappers outside the list above are a clean "mapper N is not supported yet" error.
+  No MMC5, VRC*, Namco 163, expansion audio. MMC3 IRQ revision is a global option,
+  not chosen per game (NES 2.0 submapper is not consulted for it).
 
 ## Environment (user's machine)
 Windows, MSVC/Visual Studio generator (multi-config), project path contains
@@ -143,4 +196,7 @@ Diagnostic: run `nestest_runner` directly; a stale build usually crashes at once
     cmake --build build --config Debug
     ctest --test-dir build -C Debug --output-on-failure
     cmake -B build -DEMU_SANITIZE=ON        # GCC/Clang only
-    # POSIX sandbox (what I can verify): make test
+    # POSIX sandbox: make test   (or pip-install cmake and use the commands above)
+    # Mutation testing: a throwaway script applied exact-text mutations, rebuilt,
+    # and ran the unit tests (not kept in the repo; the mutation list is described
+    # under Tests).

@@ -186,31 +186,40 @@ void Ppu::evaluate_sprites() {
   }
 }
 
-void Ppu::fetch_sprite(int slot) {
-  SpriteUnit& s = sprites_[slot];
+// Sprite pattern fetch, split over the two halves of a slot so that the PPU
+// address bus changes at the dots where it does on hardware (it matters to
+// boards that watch A12).
+void Ppu::fetch_sprite_low(int slot) {
   const bool tall = (ctrl_ & 0x20) != 0;
   if (slot >= sprite_count_) {
     // Empty slot: the PPU still fetches (tile $FF) so the pattern-table
     // address lines toggle exactly as on hardware; the result is ignored.
     const u16 base = tall ? 0x1000 : ((ctrl_ & 0x08) ? 0x1000 : 0x0000);
-    vram_read(static_cast<u16>(base + 0xFF * 16));
-    vram_read(static_cast<u16>(base + 0xFF * 16 + 8));
+    sprite_addr_ = static_cast<u16>(base + 0xFF * 16);
+  } else {
+    const u8 y = secondary_oam_[slot * 4 + 0];
+    const u8 tile = secondary_oam_[slot * 4 + 1];
+    const u8 attr = secondary_oam_[slot * 4 + 2];
+    int row = scanline_ - y;
+    if (attr & 0x80) row = (tall ? 15 : 7) - row;  // vertical flip
+    if (tall) {
+      sprite_addr_ = static_cast<u16>(((tile & 1) ? 0x1000 : 0x0000) + ((tile & 0xFE) + (row >= 8 ? 1 : 0)) * 16 + (row & 7));
+    } else {
+      sprite_addr_ = static_cast<u16>(((ctrl_ & 0x08) ? 0x1000 : 0x0000) + tile * 16 + row);
+    }
+  }
+  sprite_lo_ = vram_read(sprite_addr_);
+}
+
+void Ppu::fetch_sprite_high(int slot) {
+  u8 hi = vram_read(static_cast<u16>(sprite_addr_ + 8));
+  SpriteUnit& s = sprites_[slot];
+  if (slot >= sprite_count_) {
     s.active = false;
     return;
   }
-  const u8 y = secondary_oam_[slot * 4 + 0];
-  const u8 tile = secondary_oam_[slot * 4 + 1];
+  u8 lo = sprite_lo_;
   const u8 attr = secondary_oam_[slot * 4 + 2];
-  int row = scanline_ - y;
-  if (attr & 0x80) row = (tall ? 15 : 7) - row;  // vertical flip
-  u16 addr;
-  if (tall) {
-    addr = static_cast<u16>(((tile & 1) ? 0x1000 : 0x0000) + ((tile & 0xFE) + (row >= 8 ? 1 : 0)) * 16 + (row & 7));
-  } else {
-    addr = static_cast<u16>(((ctrl_ & 0x08) ? 0x1000 : 0x0000) + tile * 16 + row);
-  }
-  u8 lo = vram_read(addr);
-  u8 hi = vram_read(static_cast<u16>(addr + 8));
   if (attr & 0x40) {  // horizontal flip: the shifters always shift left
     lo = reverse_bits(lo);
     hi = reverse_bits(hi);
@@ -273,7 +282,13 @@ void Ppu::render_pipeline() {
     else sprite_count_ = 0, sprite0_next_ = false;
   }
   if (c == 257) sprite0_line_ = sprite0_next_;  // this line's pixels are done: hand over to the next
-  if (c >= 257 && c <= 320 && ((c - 257) & 7) == 7) fetch_sprite((c - 257) >> 3);  // end of each 8-dot slot
+  if (c >= 257 && c <= 320) {  // eight 8-dot slots: two garbage nametable fetches, then the pattern bytes
+    const int k = (c - 257) & 7;
+    const int slot = (c - 257) >> 3;
+    if (k == 0 || k == 2) vram_read(static_cast<u16>(0x2000 | (v_ & 0x0FFF)));
+    else if (k == 4) fetch_sprite_low(slot);
+    else if (k == 6) fetch_sprite_high(slot);
+  }
 }
 
 void Ppu::emit_pixel() {
@@ -344,15 +359,8 @@ u16 Ppu::nametable_index(u16 addr) const {
   const unsigned a = (addr - 0x2000u) & 0x0FFF;
   const unsigned table = a >> 10;  // 0..3
   const unsigned offset = a & 0x3FF;
-  unsigned page = table;  // FourScreen: 4 distinct pages
-  switch (mapper_ ? mapper_->mirroring() : Mirroring::Horizontal) {
-    case Mirroring::Horizontal: page = table >> 1; break;
-    case Mirroring::Vertical: page = table & 1; break;
-    case Mirroring::SingleLow: page = 0; break;
-    case Mirroring::SingleHigh: page = 1; break;
-    case Mirroring::FourScreen: break;
-  }
-  return static_cast<u16>((page << 10) | offset);
+  const unsigned page = mapper_ ? mapper_->nametable_page(table) : (table >> 1);
+  return static_cast<u16>(((page & 3) << 10) | offset);
 }
 
 unsigned Ppu::palette_index(u16 addr) {
@@ -363,6 +371,7 @@ unsigned Ppu::palette_index(u16 addr) {
 
 u8 Ppu::vram_read(u16 addr) {
   addr &= 0x3FFF;
+  if (addr < 0x3F00 && mapper_ && mapper_->wants_ppu_address()) mapper_->ppu_address(addr, dot_clock_);
   if (addr < 0x2000) return mapper_ ? mapper_->ppu_read(addr) : 0;
   if (addr < 0x3F00) return nametable_[nametable_index(addr)];
   return palette_[palette_index(addr)];
@@ -370,6 +379,7 @@ u8 Ppu::vram_read(u16 addr) {
 
 void Ppu::vram_write(u16 addr, u8 value) {
   addr &= 0x3FFF;
+  if (addr < 0x3F00 && mapper_ && mapper_->wants_ppu_address()) mapper_->ppu_address(addr, dot_clock_);
   if (addr < 0x2000) {
     if (mapper_) mapper_->ppu_write(addr, value);
   } else if (addr < 0x3F00) {
@@ -414,6 +424,7 @@ u8 Ppu::read_reg(unsigned reg) {
         refresh_latch(value, 0xFF);
       }
       v_ = static_cast<u16>((v_ + ((ctrl_ & 0x04) ? 32 : 1)) & 0x7FFF);
+      notify_bus_address(v_);
       return value;
     }
     default:  // write-only registers read back the (decaying) latch
@@ -452,12 +463,16 @@ void Ppu::write_reg(unsigned reg, u8 value) {
       } else {
         t_ = static_cast<u16>((t_ & 0xFF00) | value);
         v_ = t_;
+        // The new address appears on the PPU's bus (outside rendering); boards
+        // that watch A12 (MMC3) see it change.
+        notify_bus_address(v_);
       }
       w_ = !w_;
       break;
     case 7:  // PPUDATA
       vram_write(v_, value);
       v_ = static_cast<u16>((v_ + ((ctrl_ & 0x04) ? 32 : 1)) & 0x7FFF);
+      notify_bus_address(v_);
       break;
     default:  // $2002 is read-only
       break;
@@ -499,6 +514,8 @@ void Ppu::serialize(Archive& ar) {
   ar.io(sprite0_next_);
   ar.io(sprite0_line_);
   ar.io(sprites_);
+  ar.io(sprite_addr_);
+  ar.io(sprite_lo_);
   // The framebuffer is derived output, not machine state: it is not saved.
 }
 

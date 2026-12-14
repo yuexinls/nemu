@@ -26,6 +26,9 @@ class Ppu {
 
   bool nmi_line() const { return vblank_ && (ctrl_ & 0x80); }
   bool rendering_enabled() const { return (mask_ & 0x18) != 0; }
+  // True while the PPU is fetching for the picture (visible lines + pre-render line),
+  // when it, not the CPU, drives the VRAM address bus.
+  bool fetching() const { return rendering_enabled() && (scanline_ < 240 || scanline_ == 261); }
 
   // Position of the next dot to be processed (what Nintendulator logs show).
   int scanline() const { return scanline_; }
@@ -53,13 +56,17 @@ class Ppu {
   void increment_x();
   void increment_y();
   void evaluate_sprites();
-  void fetch_sprite(int slot);
+  void fetch_sprite_low(int slot);   // dots 261, 269, ...: pattern low byte (address goes on the bus here)
+  void fetch_sprite_high(int slot);  // dots 263, 271, ...: pattern high byte, unit becomes ready
 
   u8 vram_read(u16 addr);
   void vram_write(u16 addr, u8 value);
   u16 nametable_index(u16 addr) const;
   static unsigned palette_index(u16 addr);
   void decay_latch();
+  void notify_bus_address(u16 addr) {
+    if (mapper_ && mapper_->wants_ppu_address() && !fetching()) mapper_->ppu_address(addr & 0x3FFF, dot_clock_);
+  }
   void refresh_latch(u8 value, u8 mask);  // refresh the bits in `mask` with `value`
 
   Mapper* mapper_ = nullptr;
@@ -97,6 +104,8 @@ class Ppu {
     bool active = false;      // slot holds a real sprite (not a dummy fetch)
   };
   std::array<SpriteUnit, 8> sprites_{};
+  u16 sprite_addr_ = 0;  // pattern address of the sprite being fetched
+  u8 sprite_lo_ = 0;
 
   std::vector<u32> framebuffer_ = std::vector<u32>(kWidth * kHeight, 0);
 

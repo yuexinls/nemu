@@ -8,6 +8,7 @@
 namespace emu::nes {
 
 class Mapper;
+struct MapperOptions;
 
 enum class Mirroring : u8 { Horizontal, Vertical, SingleLow, SingleHigh, FourScreen };
 
@@ -43,6 +44,7 @@ class Cartridge {
  public:
   ~Cartridge();
   static std::unique_ptr<Cartridge> load(const u8* data, size_t size, std::string& error);
+  static std::unique_ptr<Cartridge> load(const u8* data, size_t size, const MapperOptions& options, std::string& error);
 
   const RomHeader& header() const { return data_.header; }
   Mapper& mapper() { return *mapper_; }
@@ -50,6 +52,8 @@ class Cartridge {
   // FNV-1a over PRG+CHR ROM. Stamped into save states so a state is refused
   // if it is loaded under a different game.
   u32 rom_hash() const { return rom_hash_; }
+  // The PRG RAM block if the header says it is battery-backed, else null.
+  std::vector<u8>* battery_ram() { return data_.header.battery && !data_.prg_ram.empty() ? &data_.prg_ram : nullptr; }
 
  private:
   Cartridge();

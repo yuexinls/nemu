@@ -95,6 +95,11 @@ Cartridge::Cartridge() = default;
 Cartridge::~Cartridge() = default;
 
 std::unique_ptr<Cartridge> Cartridge::load(const u8* data, size_t size, std::string& error) {
+  return load(data, size, MapperOptions{}, error);
+}
+
+std::unique_ptr<Cartridge> Cartridge::load(const u8* data, size_t size, const MapperOptions& options,
+                                           std::string& error) {
   RomHeader header;
   if (!parse_ines_header(data, size, header, error)) return nullptr;
 
@@ -109,7 +114,7 @@ std::unique_ptr<Cartridge> Cartridge::load(const u8* data, size_t size, std::str
   d.prg_ram.assign(header.prg_ram_size + header.prg_nvram_size, 0);
   if (header.chr_rom_size == 0) d.chr_ram.assign(header.chr_ram_size + header.chr_nvram_size, 0);
 
-  cart->mapper_ = create_mapper(d, error);
+  cart->mapper_ = create_mapper(d, options, error);
   if (!cart->mapper_) return nullptr;
 
   u32 hash = 2166136261u;

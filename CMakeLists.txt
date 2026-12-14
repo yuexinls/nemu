@@ -46,7 +46,10 @@ target_link_libraries(screen_runner PRIVATE nes_core)
 add_executable(blargg_runner nes/tests/blargg_runner.cpp)
 target_link_libraries(blargg_runner PRIVATE nes_core)
 
-foreach(t nes/tests/cartridge_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test
+add_executable(holymapperel_runner nes/tests/holymapperel_runner.cpp)
+target_link_libraries(holymapperel_runner PRIVATE nes_core)
+
+foreach(t nes/tests/cartridge_test nes/tests/mapper_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test
          nes/tests/controller_test common/tests/archive_test
          frontend/tests/frame_pacer_test frontend/tests/input_map_test frontend/tests/bmp_test frontend/tests/app_test)
   get_filename_component(name ${t} NAME)
@@ -97,6 +100,35 @@ if(EXISTS ${NEMU_BLARGG2_DIR}/oam_read.nes)
   endforeach()
 else()
   message(STATUS "blargg2 ROMs not found in ${NEMU_BLARGG2_DIR}: skipping blargg2_* tests")
+endif()
+
+# ---- blargg's MMC3 tests (mmc3_test; mapper 4). Two IRQ revisions exist: 5-MMC3 checks the
+# newer (rev B, "normal") behaviour; 6-MMC3_alt and 6-MMC6 need the old one (--mmc3-alt).
+set(NEMU_BLARGG3_DIR ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms/blargg3 CACHE PATH "Folder with blargg's mmc3_test ROMs")
+if(EXISTS ${NEMU_BLARGG3_DIR}/1-clocking.nes)
+  foreach(rom 1-clocking 2-details 3-A12_clocking 4-scanline_timing 5-MMC3)
+    add_test(NAME blargg3_${rom} COMMAND blargg_runner ${NEMU_BLARGG3_DIR}/${rom}.nes --quiet --max-seconds 60)
+    set_tests_properties(blargg3_${rom} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(rom 6-MMC3_alt 6-MMC6)
+    add_test(NAME blargg3_${rom} COMMAND blargg_runner ${NEMU_BLARGG3_DIR}/${rom}.nes --quiet --max-seconds 60 --mmc3-alt)
+    set_tests_properties(blargg3_${rom} PROPERTIES TIMEOUT 300)
+  endforeach()
+else()
+  message(STATUS "mmc3_test ROMs not found in ${NEMU_BLARGG3_DIR}: skipping blargg3_* tests")
+endif()
+
+# ---- Damian Yerrick's Holy Mapperel: one test per ROM; the file name says what the board is ----
+set(NEMU_HOLYMAPPEREL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms/holymapperel CACHE PATH "Folder with the Holy Mapperel testroms")
+file(GLOB NEMU_HOLYMAPPEREL_ROMS CONFIGURE_DEPENDS ${NEMU_HOLYMAPPEREL_DIR}/M*.nes)
+if(NEMU_HOLYMAPPEREL_ROMS)
+  foreach(rom ${NEMU_HOLYMAPPEREL_ROMS})
+    get_filename_component(name ${rom} NAME_WLE)  # not NAME_WE: "M78.3_..." has a dot
+    add_test(NAME holymapperel_${name} COMMAND holymapperel_runner ${rom} --quiet)
+    set_tests_properties(holymapperel_${name} PROPERTIES TIMEOUT 300)
+  endforeach()
+else()
+  message(STATUS "Holy Mapperel ROMs not found in ${NEMU_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
 endif()
 
 # ---- the desktop emulator (opt-in: needs SDL2) --------------------------------

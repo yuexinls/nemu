@@ -4,6 +4,7 @@
 #include "common/tests/test_util.h"
 #include "nes/core/cartridge.h"
 #include "nes/core/mapper.h"
+#include "nes/core/nes.h"
 #include "nes/tests/rom_builder.h"
 
 using namespace emu;
@@ -121,6 +122,33 @@ int main(int argc, char** argv) {
     CHECK_EQ(h.mapper, 0);
     CHECK(h.mirroring == Mirroring::Horizontal);
     CHECK(!h.battery);
+  }
+  // --- battery save RAM through the Console interface ---
+  {
+    Nes plain;
+    std::string load_err;
+    auto rom = test::make_nrom({0xEA});
+    CHECK(plain.load(rom.data(), rom.size(), load_err));
+    CHECK(plain.save_ram().empty());                  // RAM, but no battery: nothing to keep
+    CHECK(!plain.load_save_ram(std::vector<u8>(16, 1)));
+
+    Nes nes;
+    rom[6] |= 0x02;                                    // battery bit
+    CHECK(nes.load(rom.data(), rom.size(), load_err));
+    CHECK_EQ(nes.save_ram().size(), 8192u);
+    nes.bus().write(0x6005, 0x42);
+    CHECK_EQ(nes.save_ram()[5], 0x42);                 // the live memory, as the game wrote it
+    std::vector<u8> sav(8192, 0);
+    sav[0] = 0x11;
+    sav[8191] = 0x22;
+    CHECK(nes.load_save_ram(sav));
+    CHECK_EQ(nes.bus().read(0x6000), 0x11);
+    CHECK_EQ(nes.bus().read(0x7FFF), 0x22);
+    CHECK(nes.load_save_ram({0x33, 0x44}));            // shorter: fills the start
+    CHECK_EQ(nes.bus().read(0x6001), 0x44);
+    CHECK_EQ(nes.bus().read(0x7FFF), 0x22);
+    CHECK(!nes.load_save_ram(std::vector<u8>(16384, 0)));  // larger: refused, memory untouched
+    CHECK_EQ(nes.bus().read(0x6000), 0x33);
   }
   return test_exit_code("cartridge_test");
 }

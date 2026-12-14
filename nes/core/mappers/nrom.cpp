@@ -28,14 +28,8 @@ class Nrom final : public Mapper {
       cart_.prg_ram[(addr - 0x6000u) % cart_.prg_ram.size()] = value;
   }
 
-  u8 ppu_read(u16 addr) override {
-    const auto& chr = cart_.chr_rom.empty() ? cart_.chr_ram : cart_.chr_rom;
-    return chr.empty() ? 0 : chr[addr % chr.size()];
-  }
-
-  void ppu_write(u16 addr, u8 value) override {
-    if (cart_.chr_rom.empty() && !cart_.chr_ram.empty()) cart_.chr_ram[addr % cart_.chr_ram.size()] = value;
-  }
+  u8 ppu_read(u16 addr) override { return chr_read(0, 0x2000, addr); }
+  void ppu_write(u16 addr, u8 value) override { chr_write(0, 0x2000, addr, value); }
 };
 
 }  // namespace

@@ -1,4 +1,7 @@
 #include "common/tests/test_util.h"
+#include <vector>
+
+#include "nes/core/mapper.h"
 #include "nes/core/ppu.h"
 #include "nes/tests/rom_builder.h"
 
@@ -28,6 +31,23 @@ struct Fixture {
 };
 
 constexpr int kFrameDots = 341 * 262;
+
+// Logs every address the PPU puts on its external bus (what the MMC3 watches for A12).
+struct AddressProbe final : Mapper {
+  struct Access {
+    u16 addr;
+    int line, dot;
+  };
+  const Ppu* ppu = nullptr;
+  std::vector<Access> log;
+  explicit AddressProbe(CartData& c) : Mapper(c) { wants_ppu_address_ = true; }
+  const char* name() const override { return "probe"; }
+  bool cpu_peek(u16, u8&) const override { return false; }
+  void cpu_write(u16, u8) override {}
+  u8 ppu_read(u16) override { return 0; }
+  void ppu_write(u16, u8) override {}
+  void ppu_address(u16 addr, u64) override { log.push_back({addr, ppu->scanline(), ppu->dot()}); }
+};
 
 }  // namespace
 
@@ -261,6 +281,42 @@ int main(int, char**) {
     g.set_addr(0x2000);
     g.ppu.read_reg(7);
     CHECK_EQ(g.ppu.read_reg(7), 0x42);
+  }
+
+  // --- sprite pattern fetches happen at their hardware dots (MMC3 IRQ timing depends on it):
+  // each of the 8 slots in dots 257-320 is NT, NT, pattern low (dot +4), pattern high (dot +6) ---
+  {
+    CartData cd;
+    cd.chr_ram.resize(0x2000);
+    AddressProbe probe(cd);
+    Ppu ppu;
+    probe.ppu = &ppu;
+    ppu.attach(&probe);
+    ppu.power_on();
+    ppu.write_reg(3, 0);
+    const u8 sprite0[4] = {5, 0x42, 0x00, 0x10};  // Y=5 (lines 6-13), tile $42
+    for (int i = 0; i < 256; ++i) ppu.write_reg(4, i < 4 ? sprite0[i] : 0xFF);
+    ppu.write_reg(0, 0x08);  // sprites from $1000, background from $0000
+    ppu.write_reg(1, 0x18);
+    for (int i = 0; i < 2 * kFrameDots; ++i) ppu.tick();
+    probe.log.clear();
+    for (int i = 0; i < kFrameDots; ++i) ppu.tick();
+    std::vector<AddressProbe::Access> line;
+    for (const auto& a : probe.log)
+      if (a.line == 10 && a.dot >= 257 && a.dot <= 320) line.push_back(a);
+    CHECK_EQ(line.size(), 32u);
+    for (size_t i = 0; i < line.size() && i < 32; ++i) {
+      const int slot = static_cast<int>(i / 4), k = static_cast<int>(i % 4);
+      CHECK_EQ(line[i].dot, 257 + slot * 8 + k * 2);
+      if (k < 2) {
+        CHECK_EQ(line[i].addr & 0xF000, 0x2000);  // garbage nametable fetch
+      } else {
+        // these fetches are for line 11: slot 0 holds sprite 0, row 11 - 6 = 5 of tile $42;
+        // empty slots fetch tile $FF
+        const int low = slot == 0 ? 0x1000 + 0x42 * 16 + 5 : 0x1FF0;
+        CHECK_EQ(line[i].addr, (k == 2 ? low : low + 8));
+      }
+    }
   }
   return test_exit_code("ppu_test");
 }

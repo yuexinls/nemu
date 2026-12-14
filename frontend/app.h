@@ -16,6 +16,10 @@ namespace emu::frontend {
 // Hotkeys:  Esc quit | P pause | R reset | F5 save state | F8 load state |
 //           1-4 pick the save slot | Tab (hold) fast-forward x4 |
 //           F11 fullscreen | F12 screenshot (.bmp) | drop a ROM on the window to load it
+//
+// Battery saves: a cartridge's save memory is read from <rom name>.sav when the
+// ROM loads and written back whenever it has changed: checked once a second of
+// emulation, and when the user quits, loads another ROM, or the App is destroyed.
 class App {
  public:
   struct Options {
@@ -27,6 +31,9 @@ class App {
 
   App(Platform& platform, Console& console, Options options);
   App(Platform& platform, Console& console) : App(platform, console, Options{}) {}
+  ~App();
+  App(const App&) = delete;
+  App& operator=(const App&) = delete;
 
   bool load_rom(const std::string& path);  // reports failures through Platform::show_error
 
@@ -42,6 +49,10 @@ class App {
   bool has_rom() const { return !rom_path_.empty(); }
   int slot() const { return slot_; }
   std::string state_path(int slot) const;
+  std::string save_ram_path() const;
+  // Writes the battery save if it changed since it was last read or written.
+  void flush_save_ram();
+  static constexpr int kSaveRamCheckFrames = 60;
 
  private:
   void handle(const Event& e);
@@ -64,6 +75,8 @@ class App {
   bool paused_ = false;
   bool fast_forward_ = false;
   int slot_ = 1;
+  std::vector<u8> saved_ram_;  // the battery save as it is on disk
+  int frames_since_ram_check_ = 0;
   std::vector<u32> blank_ = std::vector<u32>(256 * 240, 0);
 
   std::string message_;

@@ -4,7 +4,8 @@
 // the status: $80 running, $81 "press reset in >= 100 ms", $00-$7F finished
 // with that result code (0 = pass). Text output starts at $6004, NUL-terminated.
 //
-// Usage: blargg_runner <rom.nes> [--max-seconds N] [--quiet]
+// Usage: blargg_runner <rom.nes> [--max-seconds N] [--quiet] [--mmc3-alt]
+//   --mmc3-alt  emulate the original MMC3 (rev A) IRQ behaviour
 // Exit code: the test's result code (0 = pass); 100 = timed out / never
 // started; 2 = usage or load error.
 #include <cstdio>
@@ -51,9 +52,11 @@ int main(int argc, char** argv) {
   }
   double max_seconds = 300;
   bool quiet = false;
+  bool mmc3_alt = false;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--max-seconds") && i + 1 < argc) max_seconds = std::atof(argv[++i]);
     else if (!std::strcmp(argv[i], "--quiet")) quiet = true;
+    else if (!std::strcmp(argv[i], "--mmc3-alt")) mmc3_alt = true;
   }
 
   std::vector<emu::u8> rom;
@@ -62,6 +65,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   emu::nes::Nes nes;
+  nes.options().mmc3_old_irq = mmc3_alt;
   std::string error;
   if (!nes.load(rom.data(), rom.size(), error)) {
     std::fprintf(stderr, "ROM rejected: %s\n", error.c_str());

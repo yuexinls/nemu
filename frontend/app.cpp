@@ -35,7 +35,10 @@ bool write_file(const std::string& path, const std::vector<u8>& data) {
 App::App(Platform& platform, Console& console, Options options)
     : platform_(platform), console_(console), options_(std::move(options)) {}
 
+App::~App() { flush_save_ram(); }
+
 bool App::load_rom(const std::string& path) {
+  flush_save_ram();  // the current game's, before it is replaced
   std::vector<u8> data;
   if (!read_file(path, data)) {
     platform_.show_error("Cannot open '" + path + "'.");
@@ -50,8 +53,34 @@ bool App::load_rom(const std::string& path) {
   paused_ = false;
   input_.clear_all();
   pacer_.reset();
+  frames_since_ram_check_ = 0;
   notify("Loaded " + fs::path(path).filename().string());
+
+  saved_ram_.clear();
+  if (!console_.save_ram().empty()) {
+    std::vector<u8> sav;
+    if (read_file(save_ram_path(), sav) && !console_.load_save_ram(sav))
+      notify("Ignored " + fs::path(save_ram_path()).filename().string() + ": wrong size");
+    saved_ram_ = console_.save_ram();
+  }
   return true;
+}
+
+std::string App::save_ram_path() const { return data_path(fs::path(rom_path_).stem().string() + ".sav"); }
+
+void App::flush_save_ram() {
+  if (!has_rom()) return;
+  std::vector<u8> ram = console_.save_ram();
+  if (ram.empty() || ram == saved_ram_) return;
+  // Write a temporary file and rename it over the old one, so a crash or a full
+  // disk mid-write cannot destroy the existing save.
+  const std::string path = save_ram_path(), tmp = path + ".tmp";
+  std::error_code ec;
+  if (!write_file(tmp, ram) || (fs::rename(tmp, path, ec), ec)) {
+    fs::remove(tmp, ec);
+    notify("Could not write " + fs::path(path).filename().string());
+  }
+  saved_ram_ = std::move(ram);  // also after a failure: retry at the next change, do not nag every second
 }
 
 std::string App::data_path(const std::string& file_name) const {
@@ -199,12 +228,20 @@ void App::update_title(u64 now) {
 bool App::step() {
   Event e;
   while (platform_.poll_event(e)) handle(e);
-  if (quit_) return false;
+  if (quit_) {
+    flush_save_ram();
+    return false;
+  }
 
   if (has_rom() && !paused_) {
     for (int port = 0; port < InputMapper::kPorts; ++port) console_.set_input(port, input_.mask(port));
     const int frames = fast_forward_ ? kFastForwardFactor : 1;
     for (int i = 0; i < frames; ++i) console_.run_frame();
+    frames_since_ram_check_ += frames;
+    if (frames_since_ram_check_ >= kSaveRamCheckFrames) {
+      frames_since_ram_check_ = 0;
+      flush_save_ram();
+    }
   }
 
   const VideoFrame v = console_.video();

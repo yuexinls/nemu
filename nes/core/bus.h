@@ -20,7 +20,9 @@ class Bus {
 
   void attach(Cartridge* cart) {
     cart_ = cart;
-    ppu_.attach(cart ? &cart->mapper() : nullptr);
+    mapper_ = cart ? &cart->mapper() : nullptr;
+    ppu_.attach(mapper_);
+    if (mapper_) mapper_->attach_clock(&cycles_);
   }
   void power_on();
   void reset();  // soft reset of the PPU/APU side
@@ -41,6 +43,7 @@ class Bus {
   static constexpr int kPpuDotsBeforeWrite = 3;
   void tick_begin(bool is_write) {
     ++cycles_;
+    if (mapper_ && mapper_->wants_cpu_cycles()) mapper_->cpu_cycle();
     apu_.tick();
     dots_run_ = is_write ? kPpuDotsBeforeWrite : kPpuDotsBeforeRead;
     for (int i = 0; i < dots_run_; ++i) ppu_.tick();
@@ -52,7 +55,9 @@ class Bus {
 
   // Lines into the CPU, sampled by it at the start of every cycle.
   bool nmi_line() const { return nmi_external_ || ppu_.nmi_line(); }
-  bool irq_line() const { return irq_mask_ != 0 || apu_.frame_irq() || apu_.dmc_irq(); }
+  bool irq_line() const {
+    return irq_mask_ != 0 || apu_.frame_irq() || apu_.dmc_irq() || (mapper_ && mapper_->irq_line());
+  }
 
   // Hooks for mappers and tests to drive the lines directly.
   void set_nmi_line(bool asserted) { nmi_external_ = asserted; }
@@ -93,6 +98,7 @@ class Bus {
   Ppu ppu_;
   Apu apu_;
   Cartridge* cart_ = nullptr;  // not owned
+  Mapper* mapper_ = nullptr;   // cart_'s mapper, cached
 };
 
 }  // namespace emu::nes

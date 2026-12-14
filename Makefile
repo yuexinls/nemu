@@ -13,7 +13,7 @@ FE_OBJ   := $(FE_SRC:%.cpp=$(BUILD)/%.o)
 TEST_SRC := $(wildcard nes/tests/*_test.cpp common/tests/*_test.cpp frontend/tests/*_test.cpp)
 TEST_BIN := $(patsubst %.cpp,$(BUILD)/%,$(TEST_SRC))
 RUNNER   := $(BUILD)/nes/tests/nestest_runner
-RUNNERS  := $(RUNNER) $(BUILD)/nes/tests/blargg_runner $(BUILD)/nes/tests/screen_runner
+RUNNERS  := $(RUNNER) $(BUILD)/nes/tests/blargg_runner $(BUILD)/nes/tests/screen_runner $(BUILD)/nes/tests/holymapperel_runner
 ROMS     := nes/tests/roms
 
 all: $(RUNNERS) $(TEST_BIN)
@@ -41,6 +41,13 @@ test: all
 	  for r in 01-vbl_basics 02-vbl_set_time 03-vbl_clear_time 04-nmi_control 05-nmi_timing 06-suppression 07-nmi_on_timing 08-nmi_off_timing 09-even_odd_frames 10-even_odd_timing oam_read ppu_open_bus; do printf 'blargg2 %-20s' $$r; $(BUILD)/nes/tests/blargg_runner $(ROMS)/blargg2/$$r.nes --quiet --max-seconds 60 || exit 1; done; \
 	  for r in 1.frame_basics 2.vbl_timing 3.even_odd_frames 4.vbl_clear_timing 5.nmi_suppression 6.nmi_disable 7.nmi_timing 01.basics 02.alignment 03.corners 04.flip 05.left_clip 06.right_edge 07.screen_bottom 08.double_height 09.timing_basics 10.timing_order 11.edge_timing; do printf 'screen  %-20s' $$r; $(BUILD)/nes/tests/screen_runner $(ROMS)/blargg2/$$r.nes --seconds 30 > /dev/null && echo PASS || { echo FAIL; exit 1; }; done; \
 	else echo 'blargg2 ROMs not found, skipping'; fi
+	@if [ -f $(ROMS)/blargg3/1-clocking.nes ]; then \
+	  for r in 1-clocking 2-details 3-A12_clocking 4-scanline_timing 5-MMC3; do printf 'mmc3    %-20s' $$r; $(BUILD)/nes/tests/blargg_runner $(ROMS)/blargg3/$$r.nes --quiet --max-seconds 60 || exit 1; done; \
+	  for r in 6-MMC3_alt 6-MMC6; do printf 'mmc3alt %-20s' $$r; $(BUILD)/nes/tests/blargg_runner $(ROMS)/blargg3/$$r.nes --quiet --max-seconds 60 --mmc3-alt || exit 1; done; \
+	else echo 'mmc3_test ROMs not found, skipping'; fi
+	@if ls $(ROMS)/holymapperel/M*.nes > /dev/null 2>&1; then \
+	  for r in $(ROMS)/holymapperel/M*.nes; do $(BUILD)/nes/tests/holymapperel_runner $$r --quiet || exit 1; done; \
+	else echo 'Holy Mapperel ROMs not found, skipping'; fi
 	@echo "== nestest trace comparison"
 	@$(RUNNER) $(ROMS)/nestest.nes $(ROMS)/nestest.log
 
