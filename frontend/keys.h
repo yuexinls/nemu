@@ -13,7 +13,7 @@ namespace emu::frontend {
 enum class Key {
   Unknown,
   Up, Down, Left, Right, W, A, S, D,
-  Z, X, Return, RShift,
+  Z, X, C, V, Q, E, Return, RShift,
   Escape, Tab, P, R, M,
   F5, F8, F11, F12,
   Num1, Num2, Num3, Num4,
@@ -27,7 +27,11 @@ enum class PadButton {
   South, East, West, North,
   Back, Start,
   DpadUp, DpadDown, DpadLeft, DpadRight,
+  LeftShoulder, RightShoulder, LeftStick, RightStick,
   Count_  // keep last
 };
+
+// Gamepad axes. Sticks: -32768 (left / up) .. 32767; triggers: 0 .. 32767.
+enum class PadAxis { LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight, Count_ };
 
 }  // namespace emu::frontend

@@ -13,13 +13,13 @@
 
 #include "frontend/app.h"
 #include "frontend/sdl/sdl_platform.h"
-#include "nes/core/nes.h"
+#include "frontend/cores.h"
 
 namespace {
 
 void usage(const char* argv0) {
   std::printf(
-      "Nemu - NES emulator\n"
+      "Nemu - Nintendo console emulator (NES; more systems to come)\n"
       "\n"
       "usage: %s [options] [game.nes]\n"
       "  --scale N       initial window size = N x 256x240 (default 3)\n"
@@ -27,6 +27,8 @@ void usage(const char* argv0) {
       "  --stretch       fill the window instead of pixel-perfect integer scaling\n"
       "  --no-pace       do not hold 60 fps (run as fast as possible)\n"
       "  --mute          start with the sound off (M toggles it)\n"
+      "  --set ID=N      core option ID to choice N, e.g. --set mmc3_irq=1\n"
+      "  --threaded      run the console on its own thread (experimental)\n"
       "  --help\n"
       "\n"
       "You can also drop a .nes file onto the window.\n"
@@ -69,6 +71,16 @@ int main(int argc, char** argv) {
       options.pace = false;
     } else if (arg == "--mute") {
       options.mute = true;
+    } else if (arg == "--threaded") {
+      options.threaded = true;
+    } else if (arg == "--set" && i + 1 < argc) {
+      const std::string kv = argv[++i];
+      const size_t eq = kv.find('=');
+      if (eq == std::string::npos || eq == 0) {
+        std::fprintf(stderr, "--set wants ID=N, e.g. --set mmc3_irq=1\n");
+        return 2;
+      }
+      options.core_options.emplace_back(kv.substr(0, eq), std::atoi(kv.c_str() + eq + 1));
     } else if (!arg.empty() && arg[0] == '-') {
       std::fprintf(stderr, "unknown option: %s (try --help)\n", arg.c_str());
       return 2;
@@ -79,8 +91,9 @@ int main(int argc, char** argv) {
 
   try {
     emu::frontend::SdlPlatform platform(config);
-    emu::nes::Nes nes;
-    emu::frontend::App app(platform, nes, options);
+    emu::CoreRegistry cores;
+    emu::frontend::register_cores(cores);
+    emu::frontend::App app(platform, cores, options);
     if (!rom.empty() && !app.load_rom(rom)) return 1;  // the error was already shown to the user
     app.run();
   } catch (const std::exception& e) {

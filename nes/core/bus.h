@@ -82,6 +82,7 @@ class Bus {
   // delivers them: 0=A 1=B 2=Select 3=Start 4=Up 5=Down 6=Left 7=Right.
   void set_buttons(int port, u32 mask) { buttons_[port & 1] = static_cast<u8>(mask); }
 
+  u8* ram() { return ram_.data(); }  // the 2 KB of console RAM
   Ppu& ppu() { return ppu_; }
   const Ppu& ppu() const { return ppu_; }
   Apu& apu() { return apu_; }

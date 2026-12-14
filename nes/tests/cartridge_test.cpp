@@ -129,32 +129,72 @@ int main(int argc, char** argv) {
     CHECK(h.mirroring == Mirroring::Horizontal);
     CHECK(!h.battery);
   }
-  // --- battery save RAM through the Console interface ---
+  // --- memory regions through the Console interface ---
   {
-    Nes plain;
     std::string load_err;
+    auto find = [](std::vector<MemoryRegion> v, const std::string& id) {
+      for (auto& r : v)
+        if (r.id == id) return r;
+      return MemoryRegion{};
+    };
+    Nes plain;
     auto rom = test::make_nrom({0xEA});
     CHECK(plain.load(rom.data(), rom.size(), load_err));
-    CHECK(plain.save_ram().empty());                  // RAM, but no battery: nothing to keep
-    CHECK(!plain.load_save_ram(std::vector<u8>(16, 1)));
+    MemoryRegion ram = find(plain.memory_regions(), "ram");
+    CHECK_EQ(ram.size, 0x800u);
+    CHECK(ram.mapped && ram.address == 0 && !ram.persistent);
+    plain.bus().write(0x0123, 0x5A);
+    CHECK_EQ(ram.data[0x123], 0x5A);                    // a live view of the machine
+    MemoryRegion prg = find(plain.memory_regions(), "prg_ram");
+    CHECK_EQ(prg.size, 8192u);                          // RAM, but no battery: not kept in a file
+    CHECK(!prg.persistent);
+    CHECK(persistent_regions(plain).empty());
 
     Nes nes;
-    rom[6] |= 0x02;                                    // battery bit
+    rom[6] |= 0x02;                                     // battery bit
     CHECK(nes.load(rom.data(), rom.size(), load_err));
-    CHECK_EQ(nes.save_ram().size(), 8192u);
-    nes.bus().write(0x6005, 0x42);
-    CHECK_EQ(nes.save_ram()[5], 0x42);                 // the live memory, as the game wrote it
-    std::vector<u8> sav(8192, 0);
-    sav[0] = 0x11;
-    sav[8191] = 0x22;
-    CHECK(nes.load_save_ram(sav));
-    CHECK_EQ(nes.bus().read(0x6000), 0x11);
-    CHECK_EQ(nes.bus().read(0x7FFF), 0x22);
-    CHECK(nes.load_save_ram({0x33, 0x44}));            // shorter: fills the start
-    CHECK_EQ(nes.bus().read(0x6001), 0x44);
-    CHECK_EQ(nes.bus().read(0x7FFF), 0x22);
-    CHECK(!nes.load_save_ram(std::vector<u8>(16384, 0)));  // larger: refused, memory untouched
-    CHECK_EQ(nes.bus().read(0x6000), 0x33);
+    const auto saves = persistent_regions(nes);
+    CHECK_EQ(saves.size(), 1u);
+    if (!saves.empty()) {
+      CHECK(saves[0].id == "prg_ram" && saves[0].file_ext == "sav");
+      CHECK(saves[0].mapped && saves[0].address == 0x6000);
+      nes.bus().write(0x6005, 0x42);
+      CHECK_EQ(saves[0].data[5], 0x42);                 // the game's writes land in it
+      saves[0].data[7] = 0x77;                          // and a restored save is what the game reads
+      CHECK_EQ(nes.bus().read(0x6007), 0x77);
+    }
+
+    // Options: the MMC3 revision, applied at the next load.
+    const auto opts = nes.options();
+    CHECK_EQ(opts.size(), 1u);
+    if (!opts.empty()) {
+      CHECK(opts[0].id == "mmc3_irq" && opts[0].value == 0 && opts[0].needs_reload);
+      CHECK_EQ(opts[0].choices.size(), 2u);
+    }
+    CHECK(nes.set_option("mmc3_irq", 1));
+    CHECK(nes.mapper_options().mmc3_old_irq);
+    CHECK_EQ(nes.options()[0].value, 1);
+    CHECK(!nes.set_option("mmc3_irq", 2));
+    CHECK(!nes.set_option("nope", 0));
+
+    // Ports: two standard controllers, inputs in shift-register order.
+    const auto ports = nes.ports();
+    CHECK_EQ(ports.size(), 2u);
+    CHECK_EQ(ports[0].devices[0].inputs.size(), 8u);
+    CHECK(ports[0].devices[0].inputs[0].name == "A" && ports[0].devices[0].inputs[7].name == "Right");
+    InputState st;
+    st.values[0] = 1;  // A
+    st.values[6] = 1;  // Left
+    nes.set_input(1, st);
+    nes.bus().write(0x4016, 1);
+    nes.bus().write(0x4016, 0);
+    u8 got = 0;
+    for (int i = 0; i < 8; ++i) got |= static_cast<u8>((nes.bus().read(0x4017) & 1) << i);
+    CHECK_EQ(got, button::A | button::Left);
+    CHECK(nes.system().id == "nes");
+    CHECK(nes.frame_rate() > 60.09 && nes.frame_rate() < 60.11);
+    const VideoFrame v = nes.video();
+    CHECK(v.width == 256 && v.height == 240 && v.pitch == 256 && v.display_width == 256 && v.display_height == 240);
   }
   return test_exit_code("cartridge_test");
 }

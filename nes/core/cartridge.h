@@ -59,7 +59,7 @@ class Cartridge {
   // if it is loaded under a different game.
   u32 rom_hash() const { return rom_hash_; }
   // The PRG RAM block if the header says it is battery-backed, else null.
-  std::vector<u8>* battery_ram() { return data_.header.battery && !data_.prg_ram.empty() ? &data_.prg_ram : nullptr; }
+  std::vector<u8>& prg_ram() { return data_.prg_ram; }  // work RAM and battery RAM, one block
 
  private:
   Cartridge();

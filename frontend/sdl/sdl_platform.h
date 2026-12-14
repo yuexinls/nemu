@@ -38,7 +38,7 @@ class SdlPlatform final : public Platform {
   SdlPlatform& operator=(const SdlPlatform&) = delete;
 
   bool poll_event(Event& out) override;
-  void present(const u32* pixels, int width, int height) override;
+  void present(const VideoFrame& frame) override;
   u64 now_ns() override;
   void sleep_ns(u64 ns) override;
   void set_title(const std::string& title) override;
@@ -66,6 +66,7 @@ class SdlPlatform final : public Platform {
   SDL_Renderer* renderer_ = nullptr;
   SDL_Texture* texture_ = nullptr;
   int texture_w_ = 0, texture_h_ = 0;
+  int logical_w_ = 256, logical_h_ = 240;
   u64 frequency_ = 1;
   u32 audio_device_ = 0;  // SDL_AudioDeviceID; 0 = no sound
 

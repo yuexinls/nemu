@@ -19,13 +19,36 @@ headless; anything needing SDL/MSVC must be confirmed on the user's machine.
 | 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
 | 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
 | 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
-| 10. Polish: debugger views, config, PNG screenshots | not started (battery saves done in M7) |
+| 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in); **not yet run on Windows** |
+| 11. Qt 6 Quick shell, playable (next) | not started |
+| 12. Library manager (SQLite, ROMs by hash, artwork) / 13. Integrations (achievements, mods) | not started |
+| SNES core | after the v2 interface has settled (may run alongside M11-M13) |
+| Later polish: debugger views, config file, PNG screenshots | not started |
+
+The user's target architecture (Whiteboard "Nemu architecture and roadmap"):
+Qt 6 Quick/QML shell -> library manager + integrations -> emulation host
+(own thread) -> common emulator interface -> cores (NES, test console, SNES,
+N64). Decisions agreed in the M9->M10 discussion: cores stay headless (no SDL in
+a core); the game is drawn inside Qt Quick (scene-graph texture), SDL kept only
+for gamepads and audio; no separate SDL window next to Qt; games identified by
+hash; metadata owned by the library; IPS/BPS applied at load.
 
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (159 in ctest with all ROM folders present; 14 without any test ROMs)
-- 13 unit-test programs: archive, resampler (sample counts, DC gain, pass band,
+## Tests (164 in ctest with all ROM folders present; 19 without any test ROMs)
+- M10 added: patch (CRC32 check value, IPS records/RLE/growth/truncation/damage,
+  BPS all four commands incl. overlapping target copy, negative offsets,
+  multi-byte numbers, every checksum), common (state-file round trip, thumbnail
+  from the display size, damage; registry signature > extension > nothing, ties
+  to the first), testcore (the test console through the interface only),
+  host (the App with the real registry and both cores: detection, switching
+  systems and audio rates, pacing at 50 Hz, core options, hi-res display size,
+  analog input, two save files, states across systems, patches, threaded mode),
+  emu_thread (inline determinism; real thread: whole frames only, calls run on
+  the worker between frames, pacing). ThreadSanitizer: clean on emu_thread_test
+  and host_test (run by hand: g++ -fsanitize=thread ...).
+- 18 unit-test programs: archive, resampler (sample counts, DC gain, pass band,
   >60 dB rejection of tones that would alias), cartridge (incl. battery RAM via the Console
   interface), mapper (every mapper's banking, mirroring, RAM enable/protect, IRQ
   counters, CHR latches, bus conflicts; plus a save-state round trip of every
@@ -90,6 +113,10 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Mutation testing is how tests were validated: break the code on purpose, make
   sure a test fails. Repeat this for any new feature. (It found several weak
   tests so far: DMA parity, vertical wrap, fine X, palette-read decay timing.)
+  M10: 42 mutants (patching, registry, state files, NES port, input mapper,
+  App, emulation thread): all killed after adding tests for BPS SourceRead
+  position / negative offsets / multi-byte numbers / which check rejects, a
+  registry tie, and "threaded mode really is active after a (failed) load".
   M9: 21 mutants of the accuracy fixes: 16 killed by unit tests, 4 more only by
   the M9 ROMs (DMC-inside-OAM-DMA arbitration, halted-read side effects, the
   overflow scan's step cost), 1 equivalent (overflow_dot_'s fire-once reset is
@@ -182,10 +209,25 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
 ## Frontend (frontend/)
 - `frontend/*.cpp` is SDL-free and fully tested: `App` (main loop, hotkeys, states,
-  screenshots, pause, fast-forward x4, pacing), `InputMapper` (keyboard -> port 1,
-  gamepad N -> port N+1, opposite directions cancel), `FramePacer` (60.0988 Hz,
-  bounded catch-up), `write_bmp`. It talks to the outside only through the
-  abstract `Platform` (events, present, clock, sleep, title, fullscreen, errors).
+  screenshots, pause, fast-forward x4, pacing at the core's frame rate, patches,
+  battery saves per persistent region, threaded mode), `InputMapper` (keys and
+  pads -> Roles; keyboard and pad 0 -> port 0, pad N -> port N; opposite
+  directions cancel; analog axes; a centred stick follows the D-pad),
+  `FramePacer` (bounded catch-up), `EmulationThread`, `write_bmp`, `cores.cpp`
+  (the one place listing every core). It talks to the outside only through the
+  abstract `Platform` (events incl. PadAxis, present(VideoFrame), clock, sleep,
+  title, fullscreen, errors, audio queue; the audio calls must be thread-safe).
+- Bindings: keyboard arrows/WASD, X=A, Z=B, V=X, C=Y, Q=L, E=R, Return=Start,
+  RShift=Select. Pad by position: South=B, East=A, West=Y, North=X (SNES
+  layout), shoulders L/R, triggers L2/R2 (> 8000), stick clicks L3/R3. The NES
+  pad takes A from {A, X} and B from {B, Y}, so all four face buttons work as
+  before M10.
+- Threaded mode (`--threaded`, experimental, off by default): the console runs
+  on an EmulationThread paced at its frame rate; the UI thread handles events,
+  pushes input, presents the newest frame from a triple buffer. Everything that
+  touches the console goes through EmulationThread::call() (runs on the worker
+  between frames; inline when no worker). Loading stops the worker, loads, and
+  restarts it. Audio is pumped on the worker. This is the model Qt will use.
 - `frontend/sdl/` (`sdl_platform.cpp`, `main.cpp`) is the ONLY code that touches SDL2:
   a thin translation layer, ~430 lines incl. main.cpp, opt-in via `-DNEMU_BUILD_FRONTEND=ON`.
   Verified against real SDL2 on the user's Windows machine (M6). The sandbox has
@@ -230,15 +272,31 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   had every spectral peak at the expected note frequency.
 
 ## Architecture
-- `common/`: types, `Archive` (one `serialize()` per component, saves and loads),
-  `Console` interface (load/reset/run_frame/video/audio/input/save_state).
+- `common/` (library `emu_common`): types, `Archive`, `Resampler`, and the
+  Console interface v2 (`console.h`): SystemInfo (id, name, extensions);
+  VideoFrame with pitch and a display size (a core that doubles its resolution
+  keeps the display size); frame_rate(); audio with rate scale; ports ->
+  devices -> inputs, each input naming the Roles that drive it (the frontend's
+  virtual controller: D-pad, A B X Y, L R L2 R2 L3 R3, Start, Select, two
+  sticks), InputState = one s16 per input; plug()/plugged(); memory_regions()
+  (live views; persistent ones are battery saves kept as "<game>.<ext>";
+  mapped ones carry the CPU address, for achievements and debuggers);
+  options() / set_option() (generic choices, e.g. NES "mmc3_irq"); save_state.
+  `core_registry.*`: CoreEntry {info, probe (0 no / 1 extension / 2 signature),
+  create}; detect() picks the highest, ties to the first registered.
+  `state_file.*`: "NEMUSTAT" header (format 1, system id, unix time, RGB
+  thumbnail <= 128x128 from the display size) around a core's payload.
+  `patch.*`: CRC32, IPS (incl. RLE, truncation), BPS (all checksums checked).
+- `testcore/`: the test console (see testcore.h), registered as "test" /
+  ".ntest". It exists so the interface cannot quietly become NES-shaped.
 - `nes/core/`: `Cpu` (per-cycle bus accesses; each access = begin/end cycle),
   `Bus` (decode + clock + NMI/IRQ lines + DMA request), `Ppu`, `Apu`,
   `Cartridge`/`Mapper`, `Nes` (Console impl), `trace`.
 - Mappers (`nes/core/mappers/`): `Mapper` base has banking helpers that wrap
   modulo the memory size; optional services are opt-in flags: `wants_cpu_cycles`
   (FME-7 counter), `wants_ppu_address` (MMC3 A12). Revision switches live in
-  `MapperOptions` (`Nes::options()`, take effect at the next load). Files: nrom,
+  `MapperOptions` (`Nes::mapper_options()`, or the generic option "mmc3_irq";
+  take effect at the next load). Files: nrom,
   simple_mappers (2, 3, 7, 11, 28, 34, 66, 78, 180), mmc1, mmc2 (9, 10), mmc3
   (4, 118), fme7 (69; the 5B sound is not emulated).
   Mapper details learned the hard way: MMC1 ignores the second write of a
@@ -248,10 +306,11 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   page is mode-register bit 0, and bit 4 of a write to register $00/$01 updates
   that bit (found by experiment against Holy Mapperel); power-on state must make
   the reset vector reachable.
-- Battery saves: `Console::save_ram()/load_save_ram()` (default: none). `Nes`
-  exposes the PRG RAM block when the header's battery bit is set. `App` keeps
-  `<rom stem>.sav` (in `data_dir` if set, else beside the ROM), written via a
-  .tmp file + rename. A shorter file fills the start; a larger one is ignored.
+- Battery saves: persistent `memory_regions()`. `Nes` reports "ram" (2 KB,
+  $0000) and "prg_ram" ($6000; persistent, ext "sav", when the header's battery
+  bit is set). `App` keeps each as `<rom stem>.<ext>` (in `data_dir` if set,
+  else beside the ROM), written via a .tmp file + rename only when changed. A
+  shorter file fills the start; a larger one is ignored with a message.
 - Components raise interrupts via the Bus; the CPU pulls them. Nothing holds a
   CPU pointer. The Ppu owns its framebuffer (heap, 256x240 0x00RRGGBB; not saved
   in states). Save state format version 5 (rom hash checked; 4 = APU channels,
@@ -259,6 +318,10 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   overflow dot, last $2007 read).
 
 ## Known gaps / TODOs
+- M10 leftovers: no UI for choosing what is plugged into a port (the interface
+  has plug(); the SDL frontend always uses device 0); no per-game options file
+  (only --set on the command line); threaded mode is opt-in until tried on real
+  machines; the NES pixel-aspect (8:7) option still absent.
 - Frontend TODO: screenshots as PNG (not JPG: lossy artifacts ruin pixel art; needs a small
   PNG/deflate writer, no zlib dependency), no rewind, no config file, no debugger views, no 8:7 pixel
   aspect option.

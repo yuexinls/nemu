@@ -15,7 +15,7 @@ namespace emu::frontend {
 class FramePacer {
  public:
   // NTSC NES: 1789772.727 CPU cycles/s over 29780.5 cycles/frame = 60.0988 Hz.
-  static constexpr u64 kNtscFramePeriodNs = 16639267;
+  static constexpr u64 kNtscFramePeriodNs = 16639263;  // exactly 16639263.49 (was 16639267 before M10)
   // If the program falls this many frames behind (window dragged, debugger,
   // laptop sleep) it does not try to catch up by running flat out.
   static constexpr u64 kMaxLagFrames = 3;

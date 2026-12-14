@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   emu::nes::Nes nes;
-  nes.options().mmc3_old_irq = mmc3_alt;
+  nes.mapper_options().mmc3_old_irq = mmc3_alt;
   std::string error;
   if (!nes.load(rom.data(), rom.size(), error)) {
     std::fprintf(stderr, "ROM rejected: %s\n", error.c_str());

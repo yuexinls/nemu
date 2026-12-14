@@ -108,13 +108,13 @@ int main(int, char**) {
     auto rom = test::make_nrom(code);
     std::string err;
     CHECK(nes.load(rom.data(), rom.size(), err));
-    nes.set_input(0, 0b01100110);
+    nes.set_buttons(0, 0b01100110);
     for (int i = 0; i < 400; ++i) nes.cpu().step();
     CHECK_EQ(nes.bus().peek(0x11), 0b01100110);
-    nes.set_input(0, 0b10011001);
+    nes.set_buttons(0, 0b10011001);
     for (int i = 0; i < 400; ++i) nes.cpu().step();
     CHECK_EQ(nes.bus().peek(0x11), 0b10011001);
-    nes.set_input(0, 0x00);
+    nes.set_buttons(0, 0x00);
     for (int i = 0; i < 400; ++i) nes.cpu().step();
     CHECK_EQ(nes.bus().peek(0x11), 0x00);
   }
@@ -127,7 +127,7 @@ int main(int, char**) {
     std::string err;
     CHECK(a.load(rom.data(), rom.size(), err));
     CHECK(b.load(rom.data(), rom.size(), err));
-    a.set_input(0, 0b11001100);
+    a.set_buttons(0, 0b11001100);
     a.bus().write(0x4016, 1);
     a.bus().write(0x4016, 0);
     a.bus().read(0x4016);  // consume bit 0 (0), so the register is mid-read-out

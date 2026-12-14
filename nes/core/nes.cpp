@@ -79,16 +79,59 @@ bool Nes::load_state(const std::vector<u8>& in) {
   return false;
 }
 
-std::vector<u8> Nes::save_ram() const {
-  const std::vector<u8>* ram = cart_ ? cart_->battery_ram() : nullptr;  // (unique_ptr: non-const access)
-  return ram ? *ram : std::vector<u8>{};
+const SystemInfo& Nes::system() const {
+  static const SystemInfo info{"nes", "Nintendo Entertainment System", {"nes"}};
+  return info;
 }
 
-bool Nes::load_save_ram(const std::vector<u8>& data) {
-  std::vector<u8>* ram = cart_ ? cart_->battery_ram() : nullptr;
-  if (!ram || data.size() > ram->size()) return false;
-  std::copy(data.begin(), data.end(), ram->begin());
-  return true;
+std::vector<PortDesc> Nes::ports() const {
+  // North/West double as A/B so that any face-button layout works.
+  const DeviceDesc pad{"nes_pad",
+                       "Standard controller",
+                       {{"A", false, {Role::A, Role::X}},
+                        {"B", false, {Role::B, Role::Y}},
+                        {"Select", false, {Role::Select}},
+                        {"Start", false, {Role::Start}},
+                        {"Up", false, {Role::Up}},
+                        {"Down", false, {Role::Down}},
+                        {"Left", false, {Role::Left}},
+                        {"Right", false, {Role::Right}}}};
+  return {{"Port 1", {pad}}, {"Port 2", {pad}}};
+}
+
+void Nes::set_input(int port, const InputState& state) {
+  if (port < 0 || port > 1) return;
+  u32 mask = 0;
+  for (int i = 0; i < 8; ++i)
+    if (state.button(i)) mask |= 1u << i;
+  bus_.set_buttons(port, mask);
+}
+
+std::vector<MemoryRegion> Nes::memory_regions() {
+  std::vector<MemoryRegion> out;
+  out.push_back({"ram", "System RAM", bus_.ram(), 0x800, false, "", true, 0x0000});
+  if (cart_ && !cart_->prg_ram().empty()) {
+    const bool battery = cart_->header().battery;
+    out.push_back({"prg_ram", battery ? "Cartridge RAM (battery)" : "Cartridge RAM", cart_->prg_ram().data(),
+                   cart_->prg_ram().size(), battery, battery ? "sav" : "", true, 0x6000});
+  }
+  return out;
+}
+
+std::vector<OptionDesc> Nes::options() const {
+  return {{"mmc3_irq",
+           "MMC3 IRQ counter",
+           {"Revision B (most boards)", "Revision A (original MMC3)"},
+           options_.mmc3_old_irq ? 1 : 0,
+           true}};
+}
+
+bool Nes::set_option(const std::string& id, int choice) {
+  if (id == "mmc3_irq" && (choice == 0 || choice == 1)) {
+    options_.mmc3_old_irq = choice == 1;
+    return true;
+  }
+  return false;
 }
 
 }  // namespace emu::nes

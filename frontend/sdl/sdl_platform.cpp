@@ -25,6 +25,10 @@ Key to_key(SDL_Scancode sc) {
     case SDL_SCANCODE_D: return Key::D;
     case SDL_SCANCODE_Z: return Key::Z;
     case SDL_SCANCODE_X: return Key::X;
+    case SDL_SCANCODE_C: return Key::C;
+    case SDL_SCANCODE_V: return Key::V;
+    case SDL_SCANCODE_Q: return Key::Q;
+    case SDL_SCANCODE_E: return Key::E;
     case SDL_SCANCODE_RETURN: return Key::Return;
     case SDL_SCANCODE_RSHIFT: return Key::RShift;
     case SDL_SCANCODE_ESCAPE: return Key::Escape;
@@ -56,6 +60,10 @@ PadButton to_pad_button(Uint8 b) {
     case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return PadButton::DpadDown;
     case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return PadButton::DpadLeft;
     case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return PadButton::DpadRight;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return PadButton::LeftShoulder;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return PadButton::RightShoulder;
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return PadButton::LeftStick;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return PadButton::RightStick;
     default: return PadButton::Unknown;
   }
 }
@@ -158,6 +166,22 @@ void SdlPlatform::close_pad(int instance_id) {
 }
 
 void SdlPlatform::stick_axis(int slot, int axis, int value) {
+  // Every axis also goes out raw, for analog inputs.
+  Event raw;
+  raw.type = Event::Type::PadAxis;
+  raw.pad = slot;
+  raw.value = value;
+  switch (axis) {
+    case SDL_CONTROLLER_AXIS_LEFTX: raw.axis = PadAxis::LeftX; break;
+    case SDL_CONTROLLER_AXIS_LEFTY: raw.axis = PadAxis::LeftY; break;
+    case SDL_CONTROLLER_AXIS_RIGHTX: raw.axis = PadAxis::RightX; break;
+    case SDL_CONTROLLER_AXIS_RIGHTY: raw.axis = PadAxis::RightY; break;
+    case SDL_CONTROLLER_AXIS_TRIGGERLEFT: raw.axis = PadAxis::TriggerLeft; break;
+    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: raw.axis = PadAxis::TriggerRight; break;
+    default: raw.axis = PadAxis::Count_; break;
+  }
+  if (raw.axis != PadAxis::Count_) pending_.push_back(raw);
+  // The left stick doubles as a D-pad, with hysteresis.
   Stick& s = sticks_[slot];
   auto update = [&](bool& state, bool want_press, bool want_release, PadButton button) {
     if (!state && want_press) {
@@ -250,16 +274,26 @@ bool SdlPlatform::poll_event(Event& out) {
 
 // ---- output and time ------------------------------------------------------
 
-void SdlPlatform::present(const u32* pixels, int width, int height) {
+void SdlPlatform::present(const VideoFrame& f) {
+  const int width = f.width, height = f.height;
   if (!texture_ || texture_w_ != width || texture_h_ != height) {
     if (texture_) SDL_DestroyTexture(texture_);
     texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, width, height);
     texture_w_ = width;
     texture_h_ = height;
-    SDL_RenderSetLogicalSize(renderer_, width, height);
     if (!texture_) return;
   }
-  SDL_UpdateTexture(texture_, nullptr, pixels, width * static_cast<int>(sizeof(u32)));
+  // The logical size is the frame's display size: a core that doubles its
+  // resolution mid-game keeps the same picture size on screen.
+  const int dw = f.display_width > 0 ? f.display_width : width;
+  const int dh = f.display_height > 0 ? f.display_height : height;
+  if (dw != logical_w_ || dh != logical_h_) {
+    SDL_RenderSetLogicalSize(renderer_, dw, dh);
+    logical_w_ = dw;
+    logical_h_ = dh;
+  }
+  const int pitch = f.pitch > 0 ? f.pitch : width;
+  SDL_UpdateTexture(texture_, nullptr, f.pixels, pitch * static_cast<int>(sizeof(u32)));
   SDL_RenderClear(renderer_);
   SDL_RenderCopy(renderer_, texture_, nullptr, nullptr);
   SDL_RenderPresent(renderer_);
@@ -296,6 +330,10 @@ void SdlPlatform::show_error(const std::string& message) {
 // format or rate, so the App always deals in its own.
 
 bool SdlPlatform::open_audio(int rate) {
+  if (audio_device_) {  // a core with another rate: reopen
+    SDL_CloseAudioDevice(audio_device_);
+    audio_device_ = 0;
+  }
   if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) return false;
   SDL_AudioSpec want{};
   want.freq = rate;

@@ -27,16 +27,29 @@ else()
   endif()
 endif()
 
+# ---- console-agnostic pieces every core and frontend share: the Console
+# interface, core registry, save-state files, patching, resampler ----
+file(GLOB EMU_COMMON_SOURCES CONFIGURE_DEPENDS common/*.cpp)
+add_library(emu_common STATIC ${EMU_COMMON_SOURCES})
+target_include_directories(emu_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(emu_common PUBLIC emu_warnings)
+
 # ---- NES core (no SDL, no I/O: builds and tests headless) ----
 file(GLOB NES_CORE_SOURCES CONFIGURE_DEPENDS nes/core/*.cpp nes/core/mappers/*.cpp)
 add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nes_core PUBLIC emu_warnings)
+target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
+
+# ---- the test console: a made-up core that keeps the Console interface general ----
+add_library(test_core STATIC testcore/testcore.cpp)
+target_include_directories(test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 
 # ---- frontend library: App, input mapping, pacing, screenshots. No SDL in here. ----
-add_library(frontend_lib STATIC frontend/app.cpp frontend/input_map.cpp frontend/bmp.cpp)
+add_library(frontend_lib STATIC frontend/app.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp)
+find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(frontend_lib PUBLIC emu_warnings)
+target_link_libraries(frontend_lib PUBLIC nes_core test_core emu_common emu_warnings Threads::Threads)
 
 # ---- tests ----
 enable_testing()
@@ -56,8 +69,8 @@ add_executable(holymapperel_runner nes/tests/holymapperel_runner.cpp)
 target_link_libraries(holymapperel_runner PRIVATE nes_core)
 
 foreach(t nes/tests/cartridge_test nes/tests/mapper_test nes/tests/cpu_test nes/tests/ppu_test nes/tests/ppu_render_test nes/tests/apu_test
-         nes/tests/controller_test common/tests/archive_test common/tests/resampler_test
-         frontend/tests/frame_pacer_test frontend/tests/input_map_test frontend/tests/bmp_test frontend/tests/app_test)
+         nes/tests/controller_test common/tests/archive_test common/tests/resampler_test common/tests/patch_test common/tests/common_test testcore/tests/testcore_test
+         frontend/tests/frame_pacer_test frontend/tests/input_map_test frontend/tests/bmp_test frontend/tests/app_test frontend/tests/host_test frontend/tests/emu_thread_test)
   get_filename_component(name ${t} NAME)
   add_executable(${name} ${t}.cpp)
   target_link_libraries(${name} PRIVATE frontend_lib nes_core)

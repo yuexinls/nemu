@@ -22,7 +22,7 @@ using namespace emu;
 using namespace emu::frontend;
 using test::FakePlatform;
 namespace fs = std::filesystem;
-namespace b = emu::frontend::nes_button;
+namespace b = emu::nes::button;
 
 namespace {
 
@@ -56,7 +56,7 @@ struct Rig {
   FakePlatform platform;
   nes::Nes nes;
   App app;
-  explicit Rig(const Env& env, bool pace = false) : app(platform, nes, App::Options{pace, env.data()}) {}
+  explicit Rig(const Env& env, bool pace = false) : app(platform, nes, App::Options{pace, env.data(), false, {}}) {}
 };
 
 // Strobes and reads a whole controller port, the way a game would.
@@ -444,7 +444,7 @@ int main(int, char**) {
     {
       Rig r(env);  // no audio device: runs silently
       r.platform.has_audio = false;
-      App app(r.platform, r.nes, App::Options{false, env.data()});
+      App app(r.platform, r.nes, App::Options{false, env.data(), false, {}});
       CHECK(!app.audio_available());
       CHECK(app.load_rom(tone_rom));
       for (int i = 0; i < 5; ++i) app.step();
@@ -457,7 +457,7 @@ int main(int, char**) {
     {
       FakePlatform platform;  // --mute
       nes::Nes n;
-      App::Options o{false, env.data()};
+      App::Options o{false, env.data(), false, {}};
       o.mute = true;
       App app(platform, n, o);
       CHECK(app.load_rom(tone_rom));
