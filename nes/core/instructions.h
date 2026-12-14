@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 #pragma once
 // Static description of all 256 opcodes of the 2A03 (a 6502 without decimal
 // mode). Shared by the CPU (dispatch) and the trace logger (disassembly).

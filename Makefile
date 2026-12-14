@@ -1,3 +1,9 @@
+# Copyright (c) 2026 Nemu
+# This Source Code Form is subject to the terms of the
+# Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Minimal GNU make build. CMakeLists.txt is the primary build system; this
 # file exists so the project can be built and verified where CMake is absent.
 # POSIX ONLY (uses mkdir -p, find, /bin/sh): do not use it on Windows; use CMake.

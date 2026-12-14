@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Runs a ROM headless and prints the text found in nametable 0, for the older
 // blargg tests that report on screen (and by beeping) instead of at $6000.
 // Console text is stored as ASCII tile indices, so no rendering is needed.

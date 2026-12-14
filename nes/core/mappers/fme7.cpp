@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mapper 69: Sunsoft FME-7 (and the 5B, whose extra sound chip is not emulated).
 //   $8000 command (0-F)   $A000 parameter
 //   0-7  CHR 1 KB banks   8  $6000 bank (bit 6: RAM, bit 7: RAM enable)   9-B  PRG 8 KB banks at $8000/$A000/$C000

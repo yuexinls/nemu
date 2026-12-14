@@ -1,4 +1,11 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 #include "nes/core/ppu.h"
+#include "nes/core/palette.h"
 
 #include <algorithm>
 
@@ -39,19 +46,6 @@ void Ppu::reset() {
 namespace {
 
 constexpr u64 kLatchDecayDots = 3221591;  // 600 ms at 5.369318 MHz
-
-// The 2C02 generates NTSC video directly, so there is no single "true" RGB
-// palette; this is the widely used FCEUX/Nintendulator-style one. Choosing a
-// palette (and emphasis handling) is a presentation concern for the frontend.
-constexpr u32 kPalette[64] = {
-    0x545454, 0x001E74, 0x081090, 0x300088, 0x440064, 0x5C0030, 0x540400, 0x3C1800,
-    0x202A00, 0x083A00, 0x004000, 0x003C00, 0x00323C, 0x000000, 0x000000, 0x000000,
-    0x989698, 0x084CC4, 0x3032EC, 0x5C1EE4, 0x8814B0, 0xA01464, 0x982220, 0x783C00,
-    0x545A00, 0x287200, 0x087C00, 0x007628, 0x006678, 0x000000, 0x000000, 0x000000,
-    0xECEEEC, 0x4C9AEC, 0x787CEC, 0xB062EC, 0xE454EC, 0xEC58B4, 0xEC6A64, 0xD48820,
-    0xA0AA00, 0x74C400, 0x4CD020, 0x38CC6C, 0x38B4CC, 0x3C3C3C, 0x000000, 0x000000,
-    0xECEEEC, 0xA8CCEC, 0xBCBCEC, 0xD4B2EC, 0xECAEEC, 0xECAED4, 0xECB4B0, 0xE4C490,
-    0xCCD278, 0xB4DE78, 0xA8E290, 0x98E2B4, 0xA0D6E4, 0xA0A2A0, 0x000000, 0x000000};
 
 u8 reverse_bits(u8 b) {
   b = static_cast<u8>((b & 0xF0) >> 4 | (b & 0x0F) << 4);
@@ -109,7 +103,7 @@ void Ppu::tick() {
   }
 }
 
-u32 Ppu::palette_rgb(u8 color) { return kPalette[color & 0x3F]; }
+u32 Ppu::palette_rgb(u8 color, u8 emphasis) { return kNtscPalette[(color & 0x3F) | ((emphasis & 7) << 6)]; }
 
 // ---- Rendering --------------------------------------------------------------
 
@@ -337,7 +331,7 @@ void Ppu::emit_pixel() {
   }
   u8 color = palette_[palette_index(index)];
   if (mask_ & 0x01) color &= 0x30;  // greyscale
-  framebuffer_[scanline_ * kWidth + x] = kPalette[color & 0x3F];
+  framebuffer_[scanline_ * kWidth + x] = kNtscPalette[(color & 0x3F) | ((mask_ & 0xE0) << 1)];  // + emphasis bits
 
   // Advance the sprite units after composing this pixel.
   if (mask_ & 0x10) {

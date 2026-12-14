@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mapper 0 (NROM): no bank switching. 16 KB PRG is mirrored into both halves
 // of $8000-$FFFF; 32 KB fills it. CHR is 8 KB ROM or RAM.
 #include "nes/core/mapper.h"

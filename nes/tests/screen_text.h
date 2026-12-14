@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 #pragma once
 // Reads the text a ROM has drawn on nametable 0, without rendering anything.
 // Test ROMs index their font by character code: ASCII for most, with tiles 1-26

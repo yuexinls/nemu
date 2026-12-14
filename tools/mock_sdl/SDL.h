@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // A MOCK of the small subset of the SDL2 API that frontend/sdl/ uses, written from
 // memory of the real headers. Purpose: `make sdl-syntax-check` can catch typos and type errors in
 // the SDL glue on a machine that has no SDL installed. It is NOT SDL: it cannot

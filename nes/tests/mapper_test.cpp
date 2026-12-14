@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mapper behaviour that blargg's and Holy Mapperel's ROMs cannot see, and
 // save-state completeness for every mapper. Every test ROM is built so that
 // each 8 KB PRG block holds its own block number and each 1 KB CHR block holds

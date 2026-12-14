@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 #include "common/tests/test_util.h"
 #include <vector>
 
@@ -317,6 +323,31 @@ int main(int, char**) {
         CHECK_EQ(line[i].addr, (k == 2 ? low : low + 8));
       }
     }
+  }
+  // --- the palette: NTSC signal levels decoded (tools/gen_palette.py) ---
+  {
+    // Greys follow the 2C02's luma levels: $00 at 40%, $10 at 68%, $20/$30 white, $2D 30%.
+    CHECK_EQ(Ppu::palette_rgb(0x00), 0x666666u);
+    CHECK_EQ(Ppu::palette_rgb(0x10), 0xAEAEAEu);
+    CHECK_EQ(Ppu::palette_rgb(0x20), 0xFFFFFFu);
+    CHECK_EQ(Ppu::palette_rgb(0x30), 0xFFFFFFu);
+    CHECK_EQ(Ppu::palette_rgb(0x2D), 0x4E4E4Eu);
+    for (u8 c : {0x0D, 0x0E, 0x0F, 0x1D, 0x1E, 0x3F}) CHECK_EQ(Ppu::palette_rgb(c), 0u);
+    // Hues: $x1 blue, $x6 red, $xA green.
+    auto r = [](u32 v) { return (v >> 16) & 0xFF; };
+    auto g = [](u32 v) { return (v >> 8) & 0xFF; };
+    auto b = [](u32 v) { return v & 0xFF; };
+    const u32 blue = Ppu::palette_rgb(0x11), red = Ppu::palette_rgb(0x16), green = Ppu::palette_rgb(0x2A);
+    CHECK(b(blue) > r(blue) && b(blue) > g(blue));
+    CHECK(r(red) > g(red) && r(red) > b(red));
+    CHECK(g(green) > r(green) && g(green) > b(green));
+    // Emphasis darkens the other two primaries: white tints toward the emphasised one.
+    const u32 er = Ppu::palette_rgb(0x30, 1), eg = Ppu::palette_rgb(0x30, 2), eb = Ppu::palette_rgb(0x30, 4);
+    CHECK(r(er) > g(er) && r(er) > b(er));
+    CHECK(g(eg) > r(eg) && g(eg) > b(eg));
+    CHECK(b(eb) > r(eb) && b(eb) > g(eb));
+    const u32 all = Ppu::palette_rgb(0x20, 7);  // all three: a uniformly darker grey
+    CHECK(r(all) == g(all) && g(all) == b(all) && r(all) < 0xFF && r(all) > 0x80);
   }
   return test_exit_code("ppu_test");
 }

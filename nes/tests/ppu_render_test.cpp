@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Pixel-exact tests of the rendering pipeline, on a synthetic cartridge with
 // hand-drawn tiles. (blargg's sprite-hit ROMs only observe the sprite-0 flag;
 // they cannot see scrolling, attributes, priority or flips.)
@@ -213,6 +219,16 @@ int main(int, char**) {
     s.render();
     CHECK_EQ(s.px(0, 0), Screen::rgb(0x30));
     CHECK_EQ(s.px(20, 0), Screen::rgb(0x00));  // backdrop $01 -> $00
+  }
+  for (u8 e = 1; e < 8; ++e) {  // colour emphasis (PPUMASK bits 5-7) picks the tinted palette
+    Screen s;
+    s.vram(0x2000, {2});
+    s.scroll(0, 0);
+    s.mask(static_cast<u8>(kBoth | (e << 5)));
+    s.render();
+    CHECK_EQ(s.px(0, 0), Ppu::palette_rgb(0x30, e));
+    CHECK_EQ(s.px(20, 0), Ppu::palette_rgb(kBackdrop, e));
+    CHECK(s.px(0, 0) != Screen::rgb(0x30));
   }
   {
     Screen s;

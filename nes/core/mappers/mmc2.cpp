@@ -1,3 +1,9 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
 // Mapper 9 (MMC2, Punch-Out!!) and mapper 10 (MMC4, Fire Emblem).
 //
 // Both switch the two 4 KB CHR halves with a *latch* that the PPU itself flips
