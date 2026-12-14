@@ -14,6 +14,7 @@ namespace emu::nes {
 void Ppu::power_on() {
   ctrl_ = mask_ = 0;
   vblank_ = sprite0_hit_ = sprite_overflow_ = false;
+  overflow_dot_ = -1;
   v_ = t_ = 0;
   fine_x_ = 0;
   w_ = false;
@@ -21,10 +22,14 @@ void Ppu::power_on() {
   suppress_vbl_ = false;
   oam_.fill(0);
   nametable_.fill(0);
-  palette_.fill(0);
+  // Palette RAM powers up with leftover values. These are the ones blargg read
+  // from his console (power_up_palette test); any real NES has some such pattern.
+  palette_ = {0x09, 0x01, 0x00, 0x01, 0x00, 0x02, 0x02, 0x0D, 0x08, 0x10, 0x08, 0x24, 0x00, 0x00, 0x04, 0x2C,
+              0x09, 0x01, 0x34, 0x03, 0x00, 0x04, 0x00, 0x14, 0x08, 0x3A, 0x00, 0x02, 0x00, 0x20, 0x2C, 0x08};
   scanline_ = dot_ = 0;
   frame_ = 0;
   dot_clock_ = 0;
+  last_2007_read_ = ~u64{0} - 64;
   latch_refresh_.fill(0);
   bg_pattern_lo_ = bg_pattern_hi_ = bg_attr_lo_ = bg_attr_hi_ = 0;
   nt_latch_ = at_latch_ = pt_lo_latch_ = pt_hi_latch_ = 0;
@@ -152,15 +157,23 @@ void Ppu::load_background() {
 // buggy overflow check once 8 have been found. (Done in one step at dot 65;
 // real hardware spreads it over dots 65-256, which only matters to code that
 // reads or writes OAM mid-line.)
+// Computed in one step at dot 65, but the overflow flag is raised at the dot
+// the hardware's scan gets there: each OAM entry checked costs 2 dots (read on
+// an odd dot, write on the even one), each in-range entry 6 more to copy the
+// rest of it (blargg sprite_overflow 3.Timing).
 void Ppu::evaluate_sprites() {
   const int height = (ctrl_ & 0x20) ? 16 : 8;
   secondary_oam_.fill(0xFF);
   sprite_count_ = 0;
   sprite0_next_ = false;
+  overflow_dot_ = -1;
+  int dot = 65;  // where the next check's read happens
   int n = 0;
   for (; n < 64 && sprite_count_ < 8; ++n) {
     const int diff = scanline_ - oam_[n * 4];
+    dot += 2;
     if (diff < 0 || diff >= height) continue;
+    dot += 6;
     if (n == 0) sprite0_next_ = true;
     for (int b = 0; b < 4; ++b) secondary_oam_[sprite_count_ * 4 + b] = oam_[n * 4 + b];
     ++sprite_count_;
@@ -172,9 +185,10 @@ void Ppu::evaluate_sprites() {
   while (n < 64 && sprite_count_ == 8) {
     const int diff = scanline_ - oam_[n * 4 + m];
     if (diff >= 0 && diff < height) {
-      sprite_overflow_ = true;
+      overflow_dot_ = dot + kOverflowFlagDelay;
       break;
     }
+    dot += 2;
     ++n;
     m = (m + 1) & 3;
   }
@@ -273,7 +287,11 @@ void Ppu::render_pipeline() {
     secondary_oam_.fill(0xFF);  // dots 1-64 clear secondary OAM
   } else if (c == 65) {
     if (scanline_ < 240) evaluate_sprites();
-    else sprite_count_ = 0, sprite0_next_ = false;
+    else sprite_count_ = 0, sprite0_next_ = false, overflow_dot_ = -1;
+  }
+  if (c == overflow_dot_) {
+    sprite_overflow_ = true;
+    overflow_dot_ = -1;  // once: it must not fire again on a later line
   }
   if (c == 257) sprite0_line_ = sprite0_next_;  // this line's pixels are done: hand over to the next
   if (c >= 257 && c <= 320) {  // eight 8-dot slots: two garbage nametable fetches, then the pattern bytes
@@ -406,6 +424,12 @@ u8 Ppu::read_reg(unsigned reg) {
       return value;
     }
     case 7: {  // PPUDATA: reads below the palette are delayed by one read
+      // Two reads on consecutive CPU cycles (LDA $20F7,X crossing a page) are
+      // too fast for the PPU: the second is lost and the CPU sees the bus as the
+      // first left it. On hardware the outcome depends on the CPU/PPU alignment;
+      // this is one of the documented ones (blargg double_2007_read).
+      if (dot_clock_ - last_2007_read_ < kPpuDataRecoveryDots) return io_latch_;
+      last_2007_read_ = dot_clock_;
       const u16 addr = v_ & 0x3FFF;
       u8 value;
       if (addr >= 0x3F00) {
@@ -479,6 +503,8 @@ void Ppu::serialize(Archive& ar) {
   ar.io(vblank_);
   ar.io(sprite0_hit_);
   ar.io(sprite_overflow_);
+  ar.io(overflow_dot_);
+  ar.io(last_2007_read_);
   ar.io(v_);
   ar.io(t_);
   ar.io(fine_x_);

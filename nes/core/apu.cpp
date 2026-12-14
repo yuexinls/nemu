@@ -143,12 +143,14 @@ void Apu::DmcCh::restart() {
   bytes_left = sample_length;
 }
 
-void Apu::DmcCh::clock_timer() {
+// Clocked once per APU cycle (every other CPU cycle); `rate` is in CPU cycles.
+// `now` is the index of the current CPU cycle.
+void Apu::DmcCh::clock_timer(u64 now) {
   if (timer > 0) {
     --timer;
     return;
   }
-  timer = static_cast<u16>(rate - 1);
+  timer = static_cast<u16>(rate / 2 - 1);
   if (!silence) {
     if (shift & 1) {
       if (level <= 125) level = static_cast<u8>(level + 2);
@@ -162,7 +164,8 @@ void Apu::DmcCh::clock_timer() {
     silence = buffer_empty;
     if (!buffer_empty) {
       shift = buffer;
-      buffer_empty = true;  // the reader asks for the next byte (a DMA)
+      buffer_empty = true;  // the reader asks for the next byte: a reload DMA,
+      dma_due = (now + 1) | 1;  // whose halt is attempted on the next put (odd) cycle
     }
   }
 }
@@ -200,6 +203,7 @@ void Apu::power_on() {
   dmc_ = DmcCh{};
   dmc_.rate = kDmcRates[0];
   odd_cycle_ = false;
+  cycle_ = 0;
   five_step_ = irq_inhibit_ = frame_irq_ = false;
   frame_cycle_ = 0;
   step_ = 0;
@@ -262,12 +266,13 @@ void Apu::tick() {
     }
   }
 
+  ++cycle_;
   triangle_.clock_timer();
-  dmc_.clock_timer();
   if (odd_cycle_) {
     pulse1_.clock_timer();
     pulse2_.clock_timer();
     noise_.clock_timer();
+    dmc_.clock_timer(cycle_ - 1);
   }
   odd_cycle_ = !odd_cycle_;
 
@@ -374,8 +379,15 @@ void Apu::write(u16 addr, u8 value, u64 cpu_cycle) {
       if (!triangle_.enabled) triangle_.length = 0;
       if (!noise_.enabled) noise_.length = 0;
       dmc_.irq = false;
-      if (!(value & 0x10)) dmc_.bytes_left = 0;
-      else if (dmc_.bytes_left == 0) dmc_.restart();
+      if (!(value & 0x10)) {
+        dmc_.bytes_left = 0;
+      } else if (dmc_.bytes_left == 0) {
+        dmc_.restart();
+        // Load DMA: halt attempted on the get (even) cycle among the 3rd and 4th
+        // cycles after this write (whose index is cpu_cycle - 1).
+        const u64 w = cpu_cycle - 1;
+        dmc_.dma_due = ((w + 3) & 1) == 0 ? w + 3 : w + 4;
+      }
       break;
     case 0x4017:
       irq_inhibit_ = (value & 0x40) != 0;
@@ -474,6 +486,7 @@ void Apu::DmcCh::serialize(Archive& ar) {
   ar.io(shift);
   ar.io(bits_left);
   ar.io(silence);
+  ar.io(dma_due);
 }
 
 void Apu::serialize(Archive& ar) {
@@ -483,6 +496,7 @@ void Apu::serialize(Archive& ar) {
   noise_.serialize(ar);
   dmc_.serialize(ar);
   ar.io(odd_cycle_);
+  ar.io(cycle_);
   ar.io(five_step_);
   ar.io(irq_inhibit_);
   ar.io(frame_irq_);

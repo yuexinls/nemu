@@ -38,6 +38,13 @@ struct Fixture {
 
 constexpr int kFrameDots = 341 * 262;
 
+// A $2007 read as a CPU makes it: never on the cycle right after another one
+// (the PPU ignores a read that comes too soon; tested separately below).
+u8 rd7(Ppu& ppu) {
+  for (int i = 0; i < 12; ++i) ppu.tick();
+  return ppu.read_reg(7);
+}
+
 // Logs every address the PPU puts on its external bus (what the MMC3 watches for A12).
 struct AddressProbe final : Mapper {
   struct Access {
@@ -127,9 +134,9 @@ int main(int, char**) {
     f.ppu.write_reg(7, 0xAB);
     f.ppu.write_reg(7, 0xCD);
     f.set_addr(0x2000);
-    CHECK_EQ(f.ppu.read_reg(7), 0x00);  // first read returns the stale buffer
-    CHECK_EQ(f.ppu.read_reg(7), 0xAB);
-    CHECK_EQ(f.ppu.read_reg(7), 0xCD);
+    CHECK_EQ(rd7(f.ppu), 0x00);  // first read returns the stale buffer
+    CHECK_EQ(rd7(f.ppu), 0xAB);
+    CHECK_EQ(rd7(f.ppu), 0xCD);
 
     f.ppu.write_reg(0, 0x04);  // +32 increment
     f.set_addr(0x2000);
@@ -137,8 +144,8 @@ int main(int, char**) {
     f.ppu.write_reg(7, 2);
     f.ppu.write_reg(0, 0x00);
     f.set_addr(0x2020);
-    f.ppu.read_reg(7);
-    CHECK_EQ(f.ppu.read_reg(7), 2);
+    rd7(f.ppu);
+    CHECK_EQ(rd7(f.ppu), 2);
   }
 
   // --- the write toggle is shared and reset by reading $2002 ---
@@ -149,11 +156,11 @@ int main(int, char**) {
     f.set_addr(0x2000);
     f.ppu.write_reg(7, 0x77);
     f.set_addr(0x2000);
-    f.ppu.read_reg(7);
-    CHECK_EQ(f.ppu.read_reg(7), 0x77);
+    rd7(f.ppu);
+    CHECK_EQ(rd7(f.ppu), 0x77);
     f.set_addr(0x2100);
-    f.ppu.read_reg(7);
-    CHECK_EQ(f.ppu.read_reg(7), 0x00);
+    rd7(f.ppu);
+    CHECK_EQ(rd7(f.ppu), 0x00);
   }
 
   // --- palette: unbuffered reads, $3F10 mirrors $3F00, 6-bit values ---
@@ -162,15 +169,15 @@ int main(int, char**) {
     f.set_addr(0x3F00);
     f.ppu.write_reg(7, 0x21);
     f.set_addr(0x3F10);
-    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x21);
+    CHECK_EQ(rd7(f.ppu) & 0x3F, 0x21);
     f.set_addr(0x3F10);
     f.ppu.write_reg(7, 0x0F);
     f.set_addr(0x3F00);
-    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x0F);
+    CHECK_EQ(rd7(f.ppu) & 0x3F, 0x0F);
     f.set_addr(0x3F01);
     f.ppu.write_reg(7, 0xFF);
     f.set_addr(0x3F01);
-    CHECK_EQ(f.ppu.read_reg(7) & 0x3F, 0x3F);
+    CHECK_EQ(rd7(f.ppu) & 0x3F, 0x3F);
   }
 
   // --- nametable mirroring follows the cartridge ---
@@ -179,21 +186,21 @@ int main(int, char**) {
     h.set_addr(0x2000);
     h.ppu.write_reg(7, 0x55);
     h.set_addr(0x2400);
-    h.ppu.read_reg(7);
-    CHECK_EQ(h.ppu.read_reg(7), 0x55);
+    rd7(h.ppu);
+    CHECK_EQ(rd7(h.ppu), 0x55);
     h.set_addr(0x2800);
-    h.ppu.read_reg(7);
-    CHECK_EQ(h.ppu.read_reg(7), 0x00);
+    rd7(h.ppu);
+    CHECK_EQ(rd7(h.ppu), 0x00);
 
     Fixture v(true);  // vertical: $2000 == $2800
     v.set_addr(0x2000);
     v.ppu.write_reg(7, 0x66);
     v.set_addr(0x2800);
-    v.ppu.read_reg(7);
-    CHECK_EQ(v.ppu.read_reg(7), 0x66);
+    rd7(v.ppu);
+    CHECK_EQ(rd7(v.ppu), 0x66);
     v.set_addr(0x2400);
-    v.ppu.read_reg(7);
-    CHECK_EQ(v.ppu.read_reg(7), 0x00);
+    rd7(v.ppu);
+    CHECK_EQ(rd7(v.ppu), 0x00);
   }
 
   // --- CHR RAM through $2007 reaches the cartridge ---
@@ -202,8 +209,8 @@ int main(int, char**) {
     f.set_addr(0x0010);
     f.ppu.write_reg(7, 0x99);
     f.set_addr(0x0010);
-    f.ppu.read_reg(7);
-    CHECK_EQ(f.ppu.read_reg(7), 0x00);
+    rd7(f.ppu);
+    CHECK_EQ(rd7(f.ppu), 0x00);
   }
 
   // --- OAM ---
@@ -252,18 +259,69 @@ int main(int, char**) {
     f.ppu.write_reg(7, 0x15);
     f.set_addr(0x3F00);        // (address writes also drive the latch, so set the latch last)
     f.ppu.write_reg(0, 0xC0);  // latch = 11000000; $2000 writes leave v alone
-    CHECK_EQ(f.ppu.read_reg(7), 0xC0 | 0x15);  // bits 7-6 from the latch, 5-0 from palette RAM
+    CHECK_EQ(rd7(f.ppu), 0xC0 | 0x15);  // bits 7-6 from the latch, 5-0 from palette RAM
   }
 
   {
     Fixture f;  // a palette read refreshes bits 5-0 only, so bits 7-6 keep decaying on schedule
     f.set_addr(0x3F00);
+    f.ppu.write_reg(7, 0x00);          // palette entry 0 = $00 (power-up contents are not zero)
+    f.set_addr(0x3F00);
     f.ppu.write_reg(0, 0xC0);          // latch = 11000000, refreshed now
     f.tick(2000000);
-    f.ppu.read_reg(7);                 // palette read at t = 2M: must not refresh bits 7-6
+    rd7(f.ppu);                 // palette read at t = 2M: must not refresh bits 7-6
     CHECK_EQ(f.ppu.read_reg(1), 0xC0); // still alive (2M < 3.22M)
     f.tick(1500000);                   // t = 3.5M since the write: decayed, unless wrongly refreshed
     CHECK_EQ(f.ppu.read_reg(1), 0x00);
+  }
+
+  {
+    Fixture f;  // palette RAM powers up with blargg's console's leftovers (power_up_palette)
+    const u8 expect[32] = {0x09, 0x01, 0x00, 0x01, 0x00, 0x02, 0x02, 0x0D, 0x08, 0x10, 0x08, 0x24, 0x00, 0x00, 0x04, 0x2C,
+                           0x09, 0x01, 0x34, 0x03, 0x00, 0x04, 0x00, 0x14, 0x08, 0x3A, 0x00, 0x02, 0x00, 0x20, 0x2C, 0x08};
+    f.set_addr(0x3F00);
+    bool same = true;
+    for (int i = 0; i < 32; ++i) same &= (rd7(f.ppu) & 0x3F) == expect[i];
+    CHECK(same);
+  }
+
+  {
+    // $2007 reads one CPU cycle apart (3 dots): the second is ignored, returns the
+    // bus as the first left it, and neither increments v nor refills the buffer.
+    // Two CPU cycles apart (6 dots) both take effect.
+    for (int gap : {3, 6}) {
+      Fixture f;
+      f.set_addr(0x2000);
+      for (u8 v : {0x11, 0x22, 0x33, 0x44}) f.ppu.write_reg(7, v);
+      f.set_addr(0x2000);
+      rd7(f.ppu);                         // fill the buffer: $11
+      const u8 first = rd7(f.ppu);        // $11, buffer <- $22
+      for (int i = 0; i < gap; ++i) f.ppu.tick();
+      const u8 second = f.ppu.read_reg(7);
+      const u8 third = rd7(f.ppu);
+      CHECK_EQ(first, 0x11);
+      CHECK_EQ(second, gap == 3 ? 0x11 : 0x22);  // ignored: the latch still holds $11
+      CHECK_EQ(third, gap == 3 ? 0x22 : 0x33);
+    }
+  }
+
+  {
+    // Sprite overflow is raised where the hardware's evaluation reaches it: with
+    // nine sprites at Y=10, the first eight take 8 dots each from dot 65, so the
+    // ninth's Y is read at dot 129 and the flag rises on the following dot.
+    Fixture f;
+    f.ppu.write_reg(3, 0);
+    for (int i = 0; i < 256; ++i) f.ppu.write_reg(4, (i < 9 * 4 && (i & 3) == 0) ? 10 : (i < 36 ? 0 : 0xFF));
+    f.ppu.write_reg(1, 0x18);
+    f.tick(2 * kFrameDots);
+    while (!(f.ppu.scanline() == 10 && f.ppu.dot() == 130)) f.ppu.tick();  // dots up to 129 done
+    CHECK(!f.ppu.sprite_overflow());
+    f.ppu.tick();                                                          // dot 130
+    CHECK(f.ppu.sprite_overflow());
+    while (!(f.ppu.scanline() == 261 && f.ppu.dot() == 2)) f.ppu.tick();
+    CHECK(!f.ppu.sprite_overflow());  // cleared at the end of vblank, and not raised again
+    f.tick(10 * 341);
+    CHECK(!f.ppu.sprite_overflow());
   }
 
   // --- save state round trip ---
@@ -285,8 +343,8 @@ int main(int, char**) {
     CHECK_EQ(g.ppu.scanline(), f.ppu.scanline());
     CHECK_EQ(g.ppu.dot(), f.ppu.dot());
     g.set_addr(0x2000);
-    g.ppu.read_reg(7);
-    CHECK_EQ(g.ppu.read_reg(7), 0x42);
+    rd7(g.ppu);
+    CHECK_EQ(rd7(g.ppu), 0x42);
   }
 
   // --- sprite pattern fetches happen at their hardware dots (MMC3 IRQ timing depends on it):

@@ -40,9 +40,9 @@ void Cpu::end_cycle() {
 }
 
 u8 Cpu::read(u16 addr) {
-  // The DMC can only halt the CPU on a read cycle, so writes run on and the
-  // fetch happens before the next read.
-  if (!in_dmc_dma_ && bus_.apu().dmc_dma_request()) run_dmc_dma(addr);
+  // DMA can only halt the CPU on a read cycle: writes run on, and the transfer
+  // happens in front of the next read.
+  if (!in_dma_ && dma_wanted()) run_dma(addr);
   begin_cycle(false);
   const u8 value = bus_.read(addr);
   end_cycle();
@@ -93,33 +93,67 @@ void Cpu::reset_sequence() {
   r_.pc = make16(lo, hi);
 }
 
-// 513 or 514 cycles: a halt cycle, an alignment cycle if the first read would
-// land on an odd cycle, then 256 read/write pairs into OAMDATA ($2004).
-void Cpu::run_oam_dma() {
-  const u16 page = static_cast<u16>(bus_.take_dma_page() << 8);
-  read(r_.pc);  // halt: repeats the read the CPU was about to make
-  if (bus_.cycles() & 1) read(r_.pc);  // alignment
-  for (unsigned i = 0; i < 256; ++i) {
-    const u8 value = read(static_cast<u16>(page | i));
-    write(0x2004, value);
-  }
-}
+// The DMA unit (nesdev wiki "DMA"). It halts the CPU on a read cycle; every
+// cycle the CPU spends halted repeats that read, side effects included (the
+// source of the "DPCM corrupts $2007/$4016 reads" bugs). The unit alternates
+// get (read) and put (write) cycles; gets are the cycles that begin on an even
+// CPU cycle count.
+//   OAM DMA: halt, an alignment cycle if needed, then 256 get/put pairs:
+//            513 or 514 cycles.
+//   DMC:     halt, a dummy cycle, an alignment cycle if needed, then one get:
+//            3 or 4 cycles. If it arrives while OAM DMA runs, the OAM cycles
+//            stand in for its halt and dummy cycles, its get takes the place of
+//            an OAM get, and OAM DMA needs one realignment cycle: usually +2.
+bool Cpu::dma_wanted() const { return bus_.dma_pending() || bus_.apu().dmc_dma_request(); }
 
-// 3 or 4 cycles: the halt cycle and a dummy cycle (both repeat the halted read,
-// side effects included: the source of the well-known "DPCM corrupts controller
-// reads" bug), an alignment cycle if needed, then the sample fetch. Simplified:
-// the exact interplay with OAM DMA and the load/reload timing differences are
-// the accuracy pass's job (blargg dmc_dma tests).
-void Cpu::run_dmc_dma(u16 halted_addr) {
-  in_dmc_dma_ = true;
+void Cpu::run_dma(u16 halted_addr) {
+  in_dma_ = true;
+  bool oam = bus_.dma_pending();
+  const u16 page = oam ? static_cast<u16>(bus_.take_dma_page() << 8) : 0;
+  unsigned oam_count = 0;  // get/put steps done (0-511)
+  u8 oam_value = 0;
+  bool dmc = false, dmc_halt = false, dmc_dummy = false;
+
+  // One DMA-owned cycle. A DMC fetch requested since the last cycle starts its
+  // halt/dummy sequence; each cycle the unit runs pays off one of those.
+  auto cycle_bookkeeping = [&] {
+    if (dmc_halt) dmc_halt = false;
+    else if (dmc_dummy) dmc_dummy = false;
+  };
+  auto check_dmc = [&] {
+    if (!dmc && bus_.apu().dmc_dma_request()) dmc = dmc_halt = dmc_dummy = true;
+  };
+
+  // The halt cycle: the CPU's own read, repeated (its result is discarded).
+  check_dmc();
   read(halted_addr);
-  read(halted_addr);
-  if (bus_.cycles() & 1) read(halted_addr);
-  begin_cycle(false);
-  const u8 value = bus_.read(bus_.apu().dmc_dma_address());
-  end_cycle();
-  bus_.apu().dmc_dma_complete(value);
-  in_dmc_dma_ = false;
+  dmc_halt = false;
+
+  for (;;) {
+    check_dmc();
+    if (!dmc && !oam) break;
+    const bool get = (bus_.cycles() & 1) == 0;
+    if (get && dmc && !dmc_halt && !dmc_dummy) {
+      cycle_bookkeeping();
+      begin_cycle(false);
+      const u8 v = bus_.read(bus_.apu().dmc_dma_address());
+      end_cycle();
+      bus_.apu().dmc_dma_complete(v);
+      dmc = false;
+    } else if (get && oam && (oam_count & 1) == 0) {
+      cycle_bookkeeping();
+      oam_value = read(static_cast<u16>(page | (oam_count >> 1)));
+      ++oam_count;
+    } else if (!get && oam && (oam_count & 1) == 1) {
+      cycle_bookkeeping();
+      write(0x2004, oam_value);
+      if (++oam_count == 512) oam = false;
+    } else {
+      cycle_bookkeeping();  // halt/dummy/alignment: the halted read again
+      read(halted_addr);
+    }
+  }
+  in_dma_ = false;
 }
 
 void Cpu::hardware_interrupt() {
@@ -154,10 +188,10 @@ void Cpu::step() {
     tick();  // the CPU is stuck, but time still passes
     return;
   }
-  // A $4014 write halts the CPU before its next instruction. The interrupt
-  // decision for the writing instruction was already made (interrupt_pending_),
-  // so DMA runs first and the interrupt, if any, is taken right after it.
-  if (bus_.dma_pending()) run_oam_dma();
+  // A $4014 write halts the CPU at its next read: the opcode fetch below, or
+  // the first cycle of an interrupt sequence. The interrupt decision for the
+  // writing instruction was already made (interrupt_pending_), so the DMA runs
+  // first and the interrupt, if any, is taken right after it.
   if (interrupt_pending_) {
     interrupt_pending_ = false;
     hardware_interrupt();

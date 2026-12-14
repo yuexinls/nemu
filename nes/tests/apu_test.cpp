@@ -326,15 +326,29 @@ int main(int, char**) {
     a.write(0x4012, 0x00, 0);
     a.write(0x4013, 0x00, 0);  // 1 byte
     CHECK(!a.dmc_dma_request());
-    a.write(0x4015, 0x10, 0);
+    a.write(0x4015, 0x10, 1);  // written on cycle 0 (Bus::cycles() is 1 during it)
     CHECK_EQ(a.peek_status() & 0x10, 0x10);
-    CHECK(a.dmc_dma_request());
+    // Load DMA: halt attempted on the even (get) cycle among the 3rd/4th after the write: cycle 4.
+    tick(a, 1);                // cycle 0 ends: the next cycle is 1
+    tick(a, 2);
+    CHECK(!a.dmc_dma_request());  // next cycle 3: not yet
+    tick(a, 1);
+    CHECK(a.dmc_dma_request());   // next cycle 4
     CHECK_EQ(a.dmc_dma_address(), 0xC000);
     a.dmc_dma_complete(0x01);  // bits, LSB first: +2, then seven times -2
     CHECK(!a.dmc_dma_request());
     CHECK_EQ(a.peek_status() & 0x10, 0);  // no bytes left (the buffer still holds one)
     CHECK_EQ(a.peek_status() & 0x80, 0);  // IRQ not enabled
-    tick(a, 1 + 54 * 8);                  // the empty first byte runs out; the sample loads
+    // The output unit steps every 54 CPU cycles, on APU cycles: the empty first
+    // byte runs out, the sample loads, and its first bit (1) gives +2.
+    int ticks = 0;
+    while (a.channel_output(Apu::Dmc) == 64 && ticks < 2000) {
+      a.tick();
+      ++ticks;
+    }
+    // first output clock on the first APU cycle (tick 2); the 9th, the first data bit,
+    // 8 x 54 ticks later; 4 ticks were already run above
+    CHECK_EQ(4 + ticks, 2 + 54 * 8);
     CHECK_EQ(a.channel_output(Apu::Dmc), 66);
     tick(a, 54 * 7);
     CHECK_EQ(a.channel_output(Apu::Dmc), 52);
@@ -389,8 +403,14 @@ int main(int, char**) {
     a.write(0x4015, 0x10, 0);
     a.dmc_dma_complete(0x55);
     CHECK(!a.dmc_irq());
-    tick(a, 54 * 9);           // the buffer empties into the shifter: next fetch
-    CHECK(a.dmc_dma_request());
+    // The buffer empties into the shifter: a reload DMA, due on the next put (odd) cycle.
+    int t = 0;
+    while (!a.dmc_dma_request() && t < 2000) {
+      a.tick();
+      ++t;
+    }
+    CHECK(t > 0 && t < 2000);
+    CHECK_EQ(a.cycle_count() & 1, 1u);
     CHECK_EQ(a.dmc_dma_address(), 0xC040);
   }
   {
@@ -412,37 +432,40 @@ int main(int, char**) {
     CHECK(!a.dmc_dma_request());
   }
   {
-    // Through the CPU: the fetch halts the CPU for 3-4 cycles on its next read and
-    // reads the sample byte from the cartridge.
-    // LDA #$0F STA $4010  LDA #$10 STA $4012 (sample at $C400)  LDA #$00 STA $4013
-    // LDA #$10 STA $4015  NOP NOP  JMP *
-    // The two variants differ by one cycle (LDA zp vs LDA #) so the fetch meets
-    // both cycle parities: 3 cycles on one, 4 (with the alignment cycle) on the other.
-    std::vector<u64> stalls;
+    // Through the CPU (nesdev wiki "DMA"): a load DMA (started by $4015) costs 3
+    // cycles, every reload DMA (the buffer emptied) 4, whatever the cycle parity
+    // of the code around it; the sample bytes come from the cartridge.
+    // LDA #$0F STA $4010  LDA #$10 STA $4012 ($C400)  LDA #$01 STA $4013 (17 bytes)
+    // LDA #$10 STA $4015  then NOPs in a loop
     for (int variant = 0; variant < 2; ++variant) {
-    std::vector<u8> code = {0xA9, 0x0F, 0x8D, 0x10, 0x40, 0xA9, 0x10, 0x8D, 0x12, 0x40, 0xA9, 0x00, 0x8D,
-                            0x13, 0x40, 0xA9, 0x10, 0x8D, 0x15, 0x40, 0xEA, 0xEA, 0x4C, 0x16, 0x80};
-    if (variant) {
-      code.insert(code.begin(), {0xA5, 0x00});  // LDA $00 first: 3 cycles, flips the parity
-      code[code.size() - 2] = 0x18;             // the JMP * target moves by 2
+      std::vector<u8> code = {0xA9, 0x0F, 0x8D, 0x10, 0x40, 0xA9, 0x10, 0x8D, 0x12, 0x40, 0xA9, 0x01, 0x8D,
+                              0x13, 0x40, 0xA9, 0x10, 0x8D, 0x15, 0x40};
+      if (variant) code.insert(code.begin(), {0xA5, 0x00});  // LDA $00 first: 3 cycles, flips the parity
+      const u16 loop = static_cast<u16>(0x8000 + code.size());
+      for (int i = 0; i < 16; ++i) code.push_back(0xEA);
+      code.insert(code.end(), {0x4C, static_cast<u8>(loop & 0xFF), static_cast<u8>(loop >> 8)});
+      std::vector<u8> sample(17, 0xFF);
+      const auto rom = test::make_nrom(code, 0x8100, 0x8000, 0x8200, {{0x8400, sample}});
+      Nes nes;
+      std::string err;
+      CHECK(nes.load(rom.data(), rom.size(), err));
+      for (int i = 0; i < 8 + variant; ++i) nes.cpu().step();  // up to and including STA $4015
+      std::vector<u64> stalls;
+      for (int i = 0; i < 6000; ++i) {
+        const u8 opcode = nes.bus().peek(nes.cpu().regs().pc);
+        const u64 c = nes.bus().cycles();
+        nes.cpu().step();
+        const u64 extra = nes.bus().cycles() - c - (opcode == 0x4C ? 3 : 2);
+        if (extra) stalls.push_back(extra);
+      }
+      CHECK_EQ(stalls.size(), 17u);
+      if (!stalls.empty()) CHECK_EQ(stalls[0], 3u);
+      bool reloads_are_4 = true;
+      for (size_t i = 1; i < stalls.size(); ++i) reloads_are_4 &= stalls[i] == 4;
+      CHECK(reloads_are_4);
+      CHECK_EQ(nes.bus().peek(0x4015) & 0x10, 0);
+      CHECK_EQ(nes.bus().apu().channel_output(Apu::Dmc), 126);  // all ones: climbs to the top
     }
-    const auto rom = test::make_nrom(code, 0x8100, 0x8000, 0x8200, {{0x8400, {0xFF}}});
-    Nes nes;
-    std::string err;
-    CHECK(nes.load(rom.data(), rom.size(), err));
-    for (int i = 0; i < 8 + variant; ++i) nes.cpu().step();  // up to and including STA $4015
-    const u64 c0 = nes.bus().cycles();
-    nes.cpu().step();                              // NOP, with the fetch in front of its opcode read
-    const u64 stall = nes.bus().cycles() - c0 - 2;
-    stalls.push_back(stall);
-    const u64 c1 = nes.bus().cycles();
-    nes.cpu().step();
-    CHECK_EQ(nes.bus().cycles() - c1, 2u);         // no second fetch: the sample was 1 byte
-    CHECK_EQ(nes.bus().peek(0x4015) & 0x10, 0);
-    for (int i = 0; i < 2000; ++i) nes.cpu().step();
-    CHECK_EQ(nes.bus().apu().channel_output(Apu::Dmc), 16);  // $FF: eight +2 steps from 0
-    }
-    CHECK((stalls[0] == 3 && stalls[1] == 4) || (stalls[0] == 4 && stalls[1] == 3));
   }
 
   // ===== mixer and output path =====

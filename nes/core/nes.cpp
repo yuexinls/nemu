@@ -12,7 +12,7 @@ namespace emu::nes {
 
 namespace {
 constexpr u32 kStateMagic = 0x534E4552;  // "RENS"
-constexpr u32 kStateVersion = 4;  // 4: APU channels (M8)
+constexpr u32 kStateVersion = 5;  // 4: APU channels (M8); 5: M9 DMA/PPU timing state
 }  // namespace
 
 Nes::Nes() : cpu_(bus_) {}

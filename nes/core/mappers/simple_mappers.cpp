@@ -32,13 +32,13 @@ class SimpleBase : public Mapper {
   using Mapper::Mapper;
 
   bool cpu_peek(u16 addr, u8& value) const override {
-    if (addr < 0x8000) return false;
+    if (addr < 0x8000) return plain_ram_peek(addr, value);
     value = prg(addr);
     return true;
   }
 
   void cpu_write(u16 addr, u8 value) override {
-    if (addr < 0x8000) return;
+    if (addr < 0x8000) return plain_ram_write(addr, value);
     // Boards without a latch that isolates the data bus see the written value
     // ANDed with the ROM byte at the same address (NES 2.0 submapper 2).
     if (bus_conflicts_) value &= prg(addr);
@@ -174,11 +174,7 @@ class Bnrom final : public Mapper {
       value = prg_read(prg_, 0x8000, addr & 0x7FFF);
       return true;
     }
-    if (nina_ && addr >= 0x6000 && has_prg_ram()) {
-      value = ram_read(addr - 0x6000u);
-      return true;
-    }
-    return false;
+    return plain_ram_peek(addr, value);  // NINA-001's RAM, or BNROM with RAM in its header
   }
   void cpu_write(u16 addr, u8 value) override {
     if (nina_) {
@@ -188,6 +184,8 @@ class Bnrom final : public Mapper {
       else if (addr >= 0x6000 && addr < 0x8000 && has_prg_ram()) ram_write(addr - 0x6000u, value);
     } else if (addr >= 0x8000) {
       prg_ = value;
+    } else {
+      plain_ram_write(addr, value);
     }
   }
   u8 ppu_read(u16 addr) override {
@@ -219,13 +217,14 @@ class Irem78 final : public Mapper {
     return (reg_ & 0x08) ? Mirroring::Vertical : Mirroring::Horizontal;                    // Holy Diver
   }
   bool cpu_peek(u16 addr, u8& value) const override {
-    if (addr < 0x8000) return false;
+    if (addr < 0x8000) return plain_ram_peek(addr, value);
     const size_t bank = addr < 0xC000 ? (reg_ & 0x07) : prg_banks(0x4000) - 1;
     value = prg_read(bank, 0x4000, addr & 0x3FFF);
     return true;
   }
   void cpu_write(u16 addr, u8 value) override {
     if (addr >= 0x8000) reg_ = value;
+    else plain_ram_write(addr, value);
   }
   u8 ppu_read(u16 addr) override { return chr_read(reg_ >> 4, 0x2000, addr); }
   void ppu_write(u16 addr, u8 value) override { chr_write(reg_ >> 4, 0x2000, addr, value); }
@@ -263,7 +262,7 @@ class Action53 final : public Mapper {
   }
 
   bool cpu_peek(u16 addr, u8& value) const override {
-    if (addr < 0x8000) return false;
+    if (addr < 0x8000) return plain_ram_peek(addr, value);
     unsigned lo, hi;
     banks(lo, hi);
     value = prg_read(addr < 0xC000 ? lo : hi, 0x4000, addr & 0x3FFF);
@@ -275,7 +274,7 @@ class Action53 final : public Mapper {
       select_ = value & 0x81;
       return;
     }
-    if (addr < 0x8000) return;
+    if (addr < 0x8000) return plain_ram_write(addr, value);
     switch (select_) {
       case 0x00:
         chr_ = value & 3;

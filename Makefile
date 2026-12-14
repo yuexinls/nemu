@@ -51,6 +51,14 @@ test: all
 	  for r in 1-clocking 2-details 3-A12_clocking 4-scanline_timing 5-MMC3; do printf 'mmc3    %-20s' $$r; $(BUILD)/nes/tests/blargg_runner $(ROMS)/blargg3/$$r.nes --quiet --max-seconds 60 || exit 1; done; \
 	  for r in 6-MMC3_alt 6-MMC6; do printf 'mmc3alt %-20s' $$r; $(BUILD)/nes/tests/blargg_runner $(ROMS)/blargg3/$$r.nes --quiet --max-seconds 60 --mmc3-alt || exit 1; done; \
 	else echo 'mmc3_test ROMs not found, skipping'; fi
+	@if [ -f $(ROMS)/blargg4/apu_test/1-len_ctr.nes ]; then \
+	  B=$(ROMS)/blargg4; \
+	  for r in apu_reset/4015_cleared apu_reset/4017_timing apu_reset/4017_written apu_reset/irq_flag_cleared apu_reset/len_ctrs_enabled apu_reset/works_immediately apu_test/1-len_ctr apu_test/2-len_table apu_test/3-irq_flag apu_test/4-jitter apu_test/5-len_timing apu_test/6-irq_flag_timing apu_test/7-dmc_basics apu_test/8-dmc_rates cpu_dummy_writes/cpu_dummy_writes_oam cpu_dummy_writes/cpu_dummy_writes_ppumem cpu_exec_space/test_cpu_exec_space_apu cpu_exec_space/test_cpu_exec_space_ppuio cpu_reset/ram_after_reset cpu_reset/registers instr_misc/01-abs_x_wrap instr_misc/02-branch_wrap instr_misc/03-dummy_reads instr_misc/04-dummy_reads_apu oam_stress/oam_stress ppu_read_buffer/test_ppu_read_buffer sprdma_and_dmc_dma/sprdma_and_dmc_dma sprdma_and_dmc_dma/sprdma_and_dmc_dma_512; do printf 'm9 %-40s' $$r; $(BUILD)/nes/tests/blargg_runner $$B/$$r.nes --quiet --max-seconds 60 || exit 1; done; \
+	  for r in cpu_dummy_reads/cpu_dummy_reads dmc_dma_during_read4/dma_2007_write dmc_dma_during_read4/dma_4016_read dmc_dma_during_read4/read_write_2007 read_joy3/thorough_test sprite_overflow_tests/1.Basics sprite_overflow_tests/2.Details sprite_overflow_tests/3.Timing sprite_overflow_tests/4.Obscure sprite_overflow_tests/5.Emulator; do printf 'm9 %-40s' $$r; $(BUILD)/nes/tests/screen_runner $$B/$$r.nes --seconds 30 > /dev/null && echo PASS || { echo FAIL; exit 1; }; done; \
+	  for r in palette_ram power_up_palette sprite_ram vbl_clear_time vram_access; do printf 'm9 %-40s' ppu2005/$$r; $(BUILD)/nes/tests/screen_runner $$B/blargg_ppu_tests_2005.09.15b/$$r.nes --seconds 30 --expect '$$01' > /dev/null && echo PASS || { echo FAIL; exit 1; }; done; \
+	  printf 'm9 %-40s' dma_2007_read; $(BUILD)/nes/tests/screen_runner $$B/dmc_dma_during_read4/dma_2007_read.nes --seconds 30 --expect 159A7A8F --expect 5E3DF9C4 > /dev/null && echo PASS || { echo FAIL; exit 1; }; \
+	  printf 'm9 %-40s' double_2007_read; $(BUILD)/nes/tests/screen_runner $$B/dmc_dma_during_read4/double_2007_read.nes --seconds 30 --expect 85CFD627 --expect F018C287 --expect 440EF923 --expect E52F41A5 > /dev/null && echo PASS || { echo FAIL; exit 1; }; \
+	else echo 'M9 test ROMs not found, skipping'; fi
 	@if ls $(ROMS)/holymapperel/M*.nes > /dev/null 2>&1; then \
 	  for r in $(ROMS)/holymapperel/M*.nes; do $(BUILD)/nes/tests/holymapperel_runner $$r --quiet || exit 1; done; \
 	else echo 'Holy Mapperel ROMs not found, skipping'; fi

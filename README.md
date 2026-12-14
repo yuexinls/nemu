@@ -15,6 +15,8 @@ After extracting a new zip over an old tree, **delete `build/` first** (see NOTE
 Test ROMs are not included (their tests are skipped when missing). Put the
 `.nes` files, flat, in `nes/tests/roms/blargg/` (CPU suite), `blargg2/` (PPU
 suite), `blargg3/` (mmc3_test) and `holymapperel/` (Holy Mapperel's `testroms`).
+The accuracy-pass suites go in `nes/tests/roms/blargg4/<suite name>/`, one
+folder per nes-test-roms suite, with any `rom_singles` moved up into it.
 
 ## Play a game (needs SDL2)
 ```

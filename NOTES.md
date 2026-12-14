@@ -18,13 +18,13 @@ headless; anything needing SDL/MSVC must be confirmed on the user's machine.
 | 6. Controllers + frontend | done. User-verified on Windows with real games (Super Mario Bros., Ice Climber): video, keyboard, gamepad, F5/F8 + slots, F11, F12 (.bmp), pacing all fine. SDL glue + CMake frontend option now confirmed working |
 | 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
 | 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
-| 9. Accuracy pass (remaining blargg: apu_test, dmc_dma, ...) | not started (mmc3_test done in M7) |
+| 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
 | 10. Polish: debugger views, config, PNG screenshots | not started (battery saves done in M7) |
 
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (114 in ctest with all ROM folders present; 14 without any test ROMs)
+## Tests (159 in ctest with all ROM folders present; 14 without any test ROMs)
 - 13 unit-test programs: archive, resampler (sample counts, DC gain, pass band,
   >60 dB rejection of tones that would alias), cartridge (incl. battery RAM via the Console
   interface), mapper (every mapper's banking, mirroring, RAM enable/protect, IRQ
@@ -52,7 +52,27 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   `nes/tests/roms/blargg2/` (suite v2: ppu_vbl_nmi 10, vbl_nmi_timing 7, sprite_hit_tests 11, oam_read, ppu_open_bus; 30 ROMs)
   `nes/tests/roms/blargg3/` (mmc3_test: 1-clocking .. 6-MMC6; 7 ROMs, mapper 4)
   `nes/tests/roms/holymapperel/` (Damian Yerrick's Holy Mapperel `testroms/`: 40 ROMs, M*.nes)
+  `nes/tests/roms/blargg4/<suite>/` (M9: one subfolder per nes-test-roms suite,
+    rom_singles flattened into it; 45 tests): apu_reset 6, apu_test 8,
+    blargg_ppu_tests_2005.09.15b 5, cpu_dummy_reads 1, cpu_dummy_writes 2,
+    cpu_exec_space 2, cpu_reset 2, dmc_dma_during_read4 5, instr_misc 4,
+    oam_stress 1, ppu_read_buffer 1, read_joy3 thorough_test 1,
+    sprdma_and_dmc_dma 2, sprite_overflow_tests 5.
+    Not registered, on purpose: dmc_tests/* (they play sounds to be judged by
+    ear; no machine-readable result), read_joy3 count_errors* (they only count
+    DMC/controller conflicts, which hardware has too), read_joy3 test_buttons
+    (interactive). ppu_sprite_hit (newer format) was not in the user's copy.
   Tests are skipped if the folders are missing.
+- Result protocols: $6000 (blargg_runner); "Passed"/"Failed" on screen
+  (screen_runner); a result code or CRC on screen: screen_runner --expect TEXT
+  (repeatable: any one passes). Accepted values come from each ROM's readme or
+  source: the 2005 PPU tests print "$01"; dma_2007_read accepts 159A7A8F or
+  5E3DF9C4 and double_2007_read 85CFD627/F018C287/440EF923/E52F41A5 (the right
+  one depends on the console's CPU/PPU alignment). sprdma_and_dmc_dma has no
+  readme in the collection; its hardware tables (published by two independent
+  emulator projects, identical): 527 528 527 528 527 526 525 526 525 526 525 526
+  525 526 525 526 and (_512) 525 526 525 526 524 525 526 527 527 528 526 527 527
+  528 527 528. Nemu matches both row for row.
 - MMC3 revisions: 1-5 and 5-MMC3 test the newer (rev B) IRQ behaviour, the default.
   6-MMC3_alt and 6-MMC6 need the original behaviour: `blargg_runner --mmc3-alt`
   (sets `MapperOptions::mmc3_old_irq`). Each revision fails the other's ROMs; expected.
@@ -70,6 +90,11 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - Mutation testing is how tests were validated: break the code on purpose, make
   sure a test fails. Repeat this for any new feature. (It found several weak
   tests so far: DMA parity, vertical wrap, fine X, palette-read decay timing.)
+  M9: 21 mutants of the accuracy fixes: 16 killed by unit tests, 4 more only by
+  the M9 ROMs (DMC-inside-OAM-DMA arbitration, halted-read side effects, the
+  overflow scan's step cost), 1 equivalent (overflow_dot_'s fire-once reset is
+  redundant with the reset at dot 65; kept as a guard). The overflow delay
+  passes 3.Timing for 0-3 dots; the chosen 1 is the hardware's write half.
   M8: 72 audio mutants (APU units, DMC, mixer, filters, resampler, CPU stall,
   App audio logic) against the unit tests: all killed except 2 equivalent ones
   (noise output from LFSR bit 1 = the same sequence one step later; the FIR
@@ -103,9 +128,27 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   (5-branch_delays_irq). BRK, like hardware interrupts, always lets the first
   handler instruction run. The NMI-hijack vector is chosen after the PC pushes,
   before the status push (2-nmi_and_brk).
-- OAM DMA: requested by the $4014 write, performed at the start of the next
-  `Cpu::step()` (so the writing instruction's interrupt poll stands): halt cycle,
-  +1 alignment cycle if the next cycle index is odd, then 256 read/write pairs.
+- DMA unit (`Cpu::run_dma`, M9; nesdev wiki "DMA"): OAM DMA and DMC fetches
+  halt the CPU at its next READ cycle (writes cannot be halted); every halted
+  cycle repeats that read with its side effects. Get cycles = even cycle index
+  (`Bus::cycles()` before the cycle begins), put = odd. OAM: halt, align if
+  needed, 256 get/put pairs (513/514). DMC: halt, dummy, align if needed, get.
+  A DMC reload (buffer emptied) is due on the next put cycle -> 4 cycles; a load
+  ($4015 enable, empty buffer) on the get cycle among the 3rd/4th after the
+  write -> 3 cycles. Inside OAM DMA the OAM cycles pay off the DMC's halt and
+  dummy, its get displaces an OAM get, OAM realigns: usually +2 (+1 / +3 at the
+  very end, which falls out of the loop). The writing instruction's interrupt
+  poll stands; DMA runs before an interrupt sequence's first read.
+- DMC timer runs on APU cycles (every other CPU cycle, like pulse/noise), so
+  its fetches land on a fixed parity.
+- Controller ports: the 4021 is clocked when the read enable is released, so a
+  run of reads on consecutive cycles (DMA halt cycles on `LDA $4016`) sees one
+  bit and costs one clock (dma_4016_read: exactly one extra bit). Implemented as
+  an owed shift applied before the port's next separate read; a strobe clears it.
+- $2007 reads less than 6 dots after the previous effective one (consecutive
+  CPU cycles, e.g. `LDA $20F7,X` page-cross dummy + real read) are ignored and
+  return the open-bus latch. Hardware varies with CPU/PPU alignment; this is one
+  of its documented outcomes and keeps DMC-halt reads 6 dots apart effective.
 - PPU position starts at (0,0) at power-on; the 7 reset cycles put it at (0,21),
   matching nestest.log's PPU column (read from the real PPU).
 - PPU open-bus latch: per-bit refresh; a bit refreshed with 1 decays ~600 ms
@@ -114,8 +157,10 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 ## Renderer (nes/core/ppu.cpp)
 - Per-dot background pipeline (16-bit shifters, fetches at the hardware dots,
   coarse-X/fine-Y increments, t->v copies at 257 and 261/280-304), odd-frame skip.
-- Sprites: evaluation in ONE step at dot 65 (not cycle-exact, incl. the buggy
-  overflow scan), 8 output units, lowest slot wins. Fetches in dots 257-320 are
+- Sprites: evaluation in ONE step at dot 65 (incl. the buggy overflow scan), but
+  the overflow flag is raised at the dot the hardware's scan gets there: 2 dots
+  per entry checked, 6 more per in-range entry copied, +1 (write half): e.g. 9
+  sprites on a line -> dot 130. 8 output units, lowest slot wins. Fetches in dots 257-320 are
   at their hardware dots, through the real pattern-table read path: each 8-dot
   slot = garbage NT fetches at +0 and +2, pattern low at +4, high at +6
   (`fetch_sprite_low/high`, state `sprite_addr_`/`sprite_lo_` is saved). So the
@@ -160,11 +205,8 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   Pulse/noise timers run at half the CPU rate. Frame sequencer: quarter frames
   clock envelopes + linear counter, half frames lengths + sweeps; a 5-step $4017
   write clocks both at once.
-- DMC fetch = CPU-side DMA (`Cpu::run_dmc_dma`), taken before the next READ cycle
-  (writes cannot be halted): halt + dummy (both repeat the halted read, side
-  effects included) + alignment if needed + fetch = 3 or 4 cycles. Simplified on
-  purpose: interplay with OAM DMA (should cost 2 there), load vs reload timing,
-  and other dmc_dma ROM details are M9.
+- DMC fetch = the DMA unit's job (see Timing model: DMA unit); reload 4 cycles,
+  load 3, +2 inside OAM DMA.
 - Mixer: the nonlinear formulas as tables (pulse 95.52/(8128/n+100), tnd
   163.67/(24329/n+100), n = 3T + 2N + D). Then the console's analog stages at CPU
   rate: high-pass 90 Hz, high-pass 440 Hz, low-pass 14 kHz (first-order each).
@@ -212,25 +254,34 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   .tmp file + rename. A shorter file fills the start; a larger one is ignored.
 - Components raise interrupts via the Bus; the CPU pulls them. Nothing holds a
   CPU pointer. The Ppu owns its framebuffer (heap, 256x240 0x00RRGGBB; not saved
-  in states). Save state format version 4 (rom hash checked; 4 = APU channels).
+  in states). Save state format version 5 (rom hash checked; 4 = APU channels,
+  5 = M9 timing state: DMC due cycle, APU cycle count, controller run state,
+  overflow dot, last $2007 read).
 
 ## Known gaps / TODOs
 - Frontend TODO: screenshots as PNG (not JPG: lossy artifacts ruin pixel art; needs a small
   PNG/deflate writer, no zlib dependency), no rewind, no config file, no debugger views, no 8:7 pixel
   aspect option.
-- APU (for M9): DMC DMA timing details (see Audio), $4015/length-counter corner
-  cases that blargg's apu_test checks (writes landing on a clock, etc.), no
-  expansion audio (VRC6, Sunsoft 5B, MMC5, N163), NTSC tables only. No audio
+- APU: no expansion audio (VRC6, Sunsoft 5B, MMC5, N163), NTSC tables only. Not
+  modeled: DMC DMA aborts ($4015 disable timing, the "unexpected reload" of late
+  2A03G/H), the aliasing of a $4016 read to $4017/$4015 during DMA. No audio
   while fast-forwarding (by design), no volume control beyond mute.
 - License: MPL 2.0. Every .cpp/.h starts with the 5-line `// Copyright (c) 2026
   Nemu ...` notice (CMakeLists.txt, Makefile, .py: same text with `#`). New files
   must get it too; gen_palette.py emits it into palette.h.
-- PPU: sprite evaluation not cycle-exact; $2004/$2007 behaviour *during rendering*
+- PPU: sprite evaluation is computed in one step (only the overflow flag's
+  timing is modeled; a game rewriting OAM mid-evaluation would differ);
+  $2004/$2007 behaviour *during rendering*
   (OAM access, v glitches) not modeled; PPUMASK write latency not modeled; the
   ~29658-cycle register warm-up after reset not modeled; NTSC only (no PAL/Dendy).
 - Unstable unofficial opcodes (XAA $8B, LXA $AB, SHA/SHX/SHY/TAS) use the
   common emulated behaviour; blargg excludes most of them.
-- Save states are host-endian. Power-on RAM is zeroed (real HW is unspecified).
+- Save states are host-endian. Power-on CPU RAM is zeroed (real HW is
+  unspecified); power-on palette RAM is blargg's console's leftovers
+  (power_up_palette), likewise one real possibility among many.
+- Boards without RAM logic (mappers 2, 3, 7, 11, 28, 34, 66, 78, 180) get plain
+  RAM at $6000-$7FFF whenever the header gives the cartridge any (iNES 1.0:
+  always 8 KB), as NROM already did; NES 2.0 "no RAM" stays open bus.
 - Mappers outside the list above are a clean "mapper N is not supported yet" error.
   No MMC5, VRC*, Namco 163, expansion audio. MMC3 IRQ revision is a global option,
   not chosen per game (NES 2.0 submapper is not consulted for it).

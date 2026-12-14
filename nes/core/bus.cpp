@@ -17,6 +17,8 @@ void Bus::power_on() {
   dma_pending_ = false;
   shift_.fill(0);
   strobe_ = false;
+  joy_shift_pending_.fill(false);
+  last_joy_read_.fill(~u64{0} - 1);
   ppu_.power_on();
   apu_.power_on();
 }
@@ -33,10 +35,22 @@ void Bus::reset() {
 // register keeps reloading, so every read returns the A button; once it is
 // low each read shifts out the next button, and after eight reads the (pulled
 // up) line reads 1.
+//
+// The shift happens when the read-enable is released: back-to-back read
+// cycles on the same port (the DMC halting a `LDA $4016`) see the same bit and
+// clock it once, which is why a DMC fetch costs exactly one extra controller
+// bit (blargg dma_4016_read). The owed clock is applied lazily, before the
+// port's next separate read.
 u8 Bus::read_controller(int port) {
+  const bool repeated = cycles_ == last_joy_read_[port] + 1;
+  last_joy_read_[port] = cycles_;
+  if (!repeated && joy_shift_pending_[port]) {
+    shift_[port] = static_cast<u8>((shift_[port] >> 1) | 0x80);
+    joy_shift_pending_[port] = false;
+  }
   if (strobe_) shift_[port] = buttons_[port];
   const u8 bit = shift_[port] & 1;
-  if (!strobe_) shift_[port] = static_cast<u8>((shift_[port] >> 1) | 0x80);
+  joy_shift_pending_[port] = !strobe_;
   return static_cast<u8>((open_bus_ & 0xE0) | bit);
 }
 
@@ -74,7 +88,10 @@ void Bus::write(u16 addr, u8 value) {
       dma_page_ = value;
     } else if (addr == 0x4016) {  // controller strobe; the high-to-low edge latches the buttons
       strobe_ = (value & 1) != 0;
-      if (strobe_) shift_ = buttons_;
+      if (strobe_) {
+        shift_ = buttons_;  // parallel load: any owed clock is moot
+        joy_shift_pending_.fill(false);
+      }
     } else {
       apu_.write(addr, value, cycles_);
     }
@@ -103,6 +120,8 @@ void Bus::serialize(Archive& ar) {
   ar.io(buttons_);
   ar.io(shift_);
   ar.io(strobe_);
+  ar.io(last_joy_read_);
+  ar.io(joy_shift_pending_);
   ppu_.serialize(ar);
   apu_.serialize(ar);
 }

@@ -124,6 +124,60 @@ else()
   message(STATUS "mmc3_test ROMs not found in ${NEMU_BLARGG3_DIR}: skipping blargg3_* tests")
 endif()
 
+# ---- the accuracy-pass ROMs (M9): blargg's and others' from the nes-test-roms collection,
+# one subfolder per suite in nes/tests/roms/blargg4 (rom_singles flattened into their suite folder).
+set(NEMU_BLARGG4_DIR ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms/blargg4 CACHE PATH "Folder with the M9 test ROM suites")
+# Report through $6000.
+set(BLARGG4_MEMORY
+  apu_reset/4015_cleared apu_reset/4017_timing apu_reset/4017_written apu_reset/irq_flag_cleared
+  apu_reset/len_ctrs_enabled apu_reset/works_immediately
+  apu_test/1-len_ctr apu_test/2-len_table apu_test/3-irq_flag apu_test/4-jitter apu_test/5-len_timing
+  apu_test/6-irq_flag_timing apu_test/7-dmc_basics apu_test/8-dmc_rates
+  cpu_dummy_writes/cpu_dummy_writes_oam cpu_dummy_writes/cpu_dummy_writes_ppumem
+  cpu_exec_space/test_cpu_exec_space_apu cpu_exec_space/test_cpu_exec_space_ppuio
+  cpu_reset/ram_after_reset cpu_reset/registers
+  instr_misc/01-abs_x_wrap instr_misc/02-branch_wrap instr_misc/03-dummy_reads instr_misc/04-dummy_reads_apu
+  oam_stress/oam_stress ppu_read_buffer/test_ppu_read_buffer
+  sprdma_and_dmc_dma/sprdma_and_dmc_dma sprdma_and_dmc_dma/sprdma_and_dmc_dma_512)
+# Print "Passed"/"Failed" on screen.
+set(BLARGG4_SCREEN
+  cpu_dummy_reads/cpu_dummy_reads
+  dmc_dma_during_read4/dma_2007_write dmc_dma_during_read4/dma_4016_read dmc_dma_during_read4/read_write_2007
+  read_joy3/thorough_test
+  sprite_overflow_tests/1.Basics sprite_overflow_tests/2.Details sprite_overflow_tests/3.Timing
+  sprite_overflow_tests/4.Obscure sprite_overflow_tests/5.Emulator)
+# Print a result code or a checksum; the accepted values come from the ROMs' readme/source.
+# (Not registered: dmc_tests/* play sounds to be judged by ear; read_joy3 count_errors*
+# only count DMC conflicts, which real hardware has too; read_joy3 test_buttons is interactive.)
+set(BLARGG4_PPU2005 palette_ram power_up_palette sprite_ram vbl_clear_time vram_access)
+if(EXISTS ${NEMU_BLARGG4_DIR}/apu_test/1-len_ctr.nes)
+  foreach(rom ${BLARGG4_MEMORY})
+    string(REPLACE "/" "_" name ${rom})
+    add_test(NAME blargg4_${name} COMMAND blargg_runner ${NEMU_BLARGG4_DIR}/${rom}.nes --quiet --max-seconds 60)
+    set_tests_properties(blargg4_${name} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(rom ${BLARGG4_SCREEN})
+    string(REPLACE "/" "_" name ${rom})
+    add_test(NAME blargg4_${name} COMMAND screen_runner ${NEMU_BLARGG4_DIR}/${rom}.nes --seconds 30)
+    set_tests_properties(blargg4_${name} PROPERTIES TIMEOUT 300)
+  endforeach()
+  foreach(rom ${BLARGG4_PPU2005})
+    add_test(NAME blargg4_ppu2005_${rom}
+             COMMAND screen_runner ${NEMU_BLARGG4_DIR}/blargg_ppu_tests_2005.09.15b/${rom}.nes --seconds 30 --expect "$01")
+    set_tests_properties(blargg4_ppu2005_${rom} PROPERTIES TIMEOUT 300)
+  endforeach()
+  add_test(NAME blargg4_dmc_dma_during_read4_dma_2007_read
+           COMMAND screen_runner ${NEMU_BLARGG4_DIR}/dmc_dma_during_read4/dma_2007_read.nes --seconds 30
+                   --expect 159A7A8F --expect 5E3DF9C4)
+  add_test(NAME blargg4_dmc_dma_during_read4_double_2007_read
+           COMMAND screen_runner ${NEMU_BLARGG4_DIR}/dmc_dma_during_read4/double_2007_read.nes --seconds 30
+                   --expect 85CFD627 --expect F018C287 --expect 440EF923 --expect E52F41A5)
+  set_tests_properties(blargg4_dmc_dma_during_read4_dma_2007_read blargg4_dmc_dma_during_read4_double_2007_read
+                       PROPERTIES TIMEOUT 300)
+else()
+  message(STATUS "M9 test ROMs not found in ${NEMU_BLARGG4_DIR}: skipping blargg4_* tests")
+endif()
+
 # ---- Damian Yerrick's Holy Mapperel: one test per ROM; the file name says what the board is ----
 set(NEMU_HOLYMAPPEREL_DIR ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms/holymapperel CACHE PATH "Folder with the Holy Mapperel testroms")
 file(GLOB NEMU_HOLYMAPPEREL_ROMS CONFIGURE_DEPENDS ${NEMU_HOLYMAPPEREL_DIR}/M*.nes)

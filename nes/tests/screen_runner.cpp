@@ -8,11 +8,15 @@
 // blargg tests that report on screen (and by beeping) instead of at $6000.
 // Console text is stored as ASCII tile indices, so no rendering is needed.
 //
-// Usage: screen_runner <rom.nes> [--seconds N] [--every S] [--ppm out.ppm]
+// Usage: screen_runner <rom.nes> [--seconds N] [--every S] [--ppm out.ppm] [--expect TEXT]...
 // Stops early as soon as the screen shows "passed" or "failed" (any case).
-//   --ppm F    write the final complete frame as a binary PPM image
-//   --every S  also print the screen every S emulated seconds (default: only at the end)
-// Exit code: 0 if the final screen contains "passed" (any case), 1 otherwise, 2 on usage error.
+//   --ppm F        write the final complete frame as a binary PPM image
+//   --every S      also print the screen every S emulated seconds (default: only at the end)
+//   --expect TEXT  for ROMs that print a result code or checksum instead of a verdict:
+//                  pass if the screen shows TEXT (exact case). Repeat it for ROMs whose
+//                  correct output depends on the console revision; any one passes.
+// Exit code: 0 if the final screen contains "passed" (any case) or an expected text,
+// 1 otherwise, 2 on usage error.
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -29,10 +33,19 @@ namespace {
 
 std::string scrape(const emu::nes::Bus& bus) { return test::scrape_screen(bus); }
 
+std::vector<std::string> g_expect;
+
+bool has_expected(const std::string& text) {
+  for (const auto& e : g_expect)
+    if (text.find(e) != std::string::npos) return true;
+  return false;
+}
+
 bool has_verdict(const std::string& text) {
   std::string lower = text;
   for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return lower.find("passed") != std::string::npos || lower.find("failed") != std::string::npos;
+  return lower.find("passed") != std::string::npos || lower.find("failed") != std::string::npos ||
+         has_expected(text);
 }
 
 }  // namespace
@@ -48,6 +61,7 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[i], "--seconds") && i + 1 < argc) seconds = std::atof(argv[++i]);
     else if (!std::strcmp(argv[i], "--every") && i + 1 < argc) every = std::atof(argv[++i]);
     else if (!std::strcmp(argv[i], "--ppm") && i + 1 < argc) ppm = argv[++i];
+    else if (!std::strcmp(argv[i], "--expect") && i + 1 < argc) g_expect.emplace_back(argv[++i]);
   }
   std::ifstream f(argv[1], std::ios::binary);
   std::vector<emu::u8> rom((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -87,5 +101,6 @@ int main(int argc, char** argv) {
   std::printf("%s", text.c_str());
   std::string lower = text;
   for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return lower.find("passed") != std::string::npos ? 0 : 1;
+  if (lower.find("failed") != std::string::npos) return 1;
+  return lower.find("passed") != std::string::npos || has_expected(text) ? 0 : 1;
 }

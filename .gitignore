@@ -5,6 +5,7 @@ build-*/
 nes/tests/roms/blargg/*.nes
 nes/tests/roms/blargg2/*.nes
 nes/tests/roms/blargg3/*.nes
+nes/tests/roms/blargg4/
 nes/tests/roms/holymapperel/
 nes/tests/roms/games/
 .vscode/

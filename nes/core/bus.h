@@ -101,6 +101,12 @@ class Bus {
   std::array<u8, 2> buttons_{};  // what the player is holding
   std::array<u8, 2> shift_{};    // the controllers' 4021 shift registers
   bool strobe_ = false;          // $4016 bit 0
+  // Cycle of each port's last read, and whether its clock is still owed: the
+  // shift register is clocked when the port's output enable is released, i.e.
+  // at the end of a run of reads on consecutive cycles (DMA halt cycles
+  // repeating a $4016 read count as one read).
+  std::array<u64, 2> last_joy_read_{~u64{0} - 1, ~u64{0} - 1};
+  std::array<bool, 2> joy_shift_pending_{};
   Ppu ppu_;
   Apu apu_;
   Cartridge* cart_ = nullptr;  // not owned

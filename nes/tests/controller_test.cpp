@@ -143,5 +143,42 @@ int main(int, char**) {
     CHECK_EQ(rest_a, rest_b);
     CHECK_EQ(rest_a, 0b110011);  // bits 2..7 of 0b11001100
   }
+  {
+    // Reads on consecutive CPU cycles (DMA halt cycles repeating a $4016 read)
+    // clock the shift register once; a gap of one cycle makes them separate.
+    Bus bus;
+    bus.power_on();
+    bus.set_buttons(0, 0b00000101);  // A and Select
+    bus.write(0x4016, 1);
+    bus.write(0x4016, 0);
+    auto read_at_next_cycle = [&] {
+      bus.tick_begin(false);
+      const u8 v = bus.read(0x4016);
+      bus.tick_end();
+      return static_cast<u8>(v & 1);
+    };
+    CHECK_EQ(read_at_next_cycle(), 1);  // A
+    CHECK_EQ(read_at_next_cycle(), 1);  // the very next cycle: still A (no new clock)
+    CHECK_EQ(read_at_next_cycle(), 1);  // and again
+    bus.tick_begin(false);              // a cycle without a $4016 read
+    bus.tick_end();
+    CHECK_EQ(read_at_next_cycle(), 0);  // B
+    bus.tick_begin(false);
+    bus.tick_end();
+    CHECK_EQ(read_at_next_cycle(), 1);  // Select
+    // Port 2 keeps its own history: alternating ports never count as repeats.
+    bus.set_buttons(1, 0b00000010);
+    bus.write(0x4016, 1);
+    bus.write(0x4016, 0);
+    bus.tick_begin(false);
+    CHECK_EQ(bus.read(0x4017) & 1, 0);
+    bus.tick_end();
+    bus.tick_begin(false);
+    CHECK_EQ(bus.read(0x4016) & 1, 1);  // port 1 restarted at A
+    bus.tick_end();
+    bus.tick_begin(false);
+    CHECK_EQ(bus.read(0x4017) & 1, 1);  // port 2's B: its previous read was two cycles ago
+    bus.tick_end();
+  }
   return test_exit_code("controller_test");
 }

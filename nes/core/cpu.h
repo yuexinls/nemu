@@ -69,11 +69,11 @@ class Cpu {
   void implied_op(Op op);
   void store_unstable(Op op, u16 addr);
 
-  // --- OAM DMA ($4014) ---
-  void run_oam_dma();
-  // --- DMC sample fetch: halts the CPU on its next read cycle ---
-  void run_dmc_dma(u16 halted_addr);
-  bool in_dmc_dma_ = false;
+  // --- the 2A03's DMA unit: OAM DMA ($4014) and DMC sample fetches ---
+  // Both halt the CPU on its next read cycle; see run_dma().
+  bool dma_wanted() const;
+  void run_dma(u16 halted_addr);
+  bool in_dma_ = false;
 
   // --- interrupts ---
   void reset_sequence();

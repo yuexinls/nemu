@@ -38,6 +38,7 @@ class Ppu {
 
   // Position of the next dot to be processed (what Nintendulator logs show).
   int scanline() const { return scanline_; }
+  bool sprite_overflow() const { return sprite_overflow_; }  // $2002 bit 5, without side effects
   int dot() const { return dot_; }
   u64 frame() const { return frame_; }
 
@@ -106,6 +107,8 @@ class Ppu {
   std::array<u8, 32> secondary_oam_{};
   u8 sprite_count_ = 0;       // sprites found for the next line
   bool sprite0_next_ = false; // primary sprite 0 is among them
+  int overflow_dot_ = -1;  // dot at which this line's evaluation sets the overflow flag (-1: none)
+  static constexpr int kOverflowFlagDelay = 1;  // set on the write half of the check
   bool sprite0_line_ = false; // ... and is among the current line's units
   struct SpriteUnit {
     u8 lo = 0, hi = 0, attr = 0, x = 0;
@@ -122,6 +125,8 @@ class Ppu {
   s32 dot_ = 0;
   u64 frame_ = 0;
   u64 dot_clock_ = 0;  // dots since power-on; time base for the latch decay
+  u64 last_2007_read_ = ~u64{0} - 64;  // dot_clock_ of the last $2007 read that took effect
+  static constexpr u64 kPpuDataRecoveryDots = 6;
 };
 
 }  // namespace emu::nes

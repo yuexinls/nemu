@@ -90,6 +90,17 @@ class Mapper {
   u8 ram_read(size_t offset) const { return cart_.prg_ram[offset % cart_.prg_ram.size()]; }
   void ram_write(size_t offset, u8 value) { cart_.prg_ram[offset % cart_.prg_ram.size()] = value; }
   u64 cpu_cycles() const { return cpu_clock_ ? *cpu_clock_ : 0; }
+  // Boards with no RAM logic of their own: $6000-$7FFF is plain RAM if the header
+  // gives the cartridge any (iNES 1.0 images always get 8 KB; NES 2.0 says exactly),
+  // otherwise open bus.
+  bool plain_ram_peek(u16 addr, u8& value) const {
+    if (addr < 0x6000 || addr >= 0x8000 || !has_prg_ram()) return false;
+    value = ram_read(addr - 0x6000u);
+    return true;
+  }
+  void plain_ram_write(u16 addr, u8 value) {
+    if (addr >= 0x6000 && addr < 0x8000 && has_prg_ram()) ram_write(addr - 0x6000u, value);
+  }
 
   CartData& cart_;
   bool irq_ = false;

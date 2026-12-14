@@ -40,9 +40,15 @@ class Apu {
   bool frame_irq() const { return frame_irq_; }
   bool dmc_irq() const { return dmc_.irq; }
 
-  // DMC sample fetches (performed by the CPU).
-  bool dmc_dma_request() const { return dmc_.buffer_empty && dmc_.bytes_left > 0; }
+  // DMC sample fetches (performed by the CPU's DMA unit). A request becomes
+  // visible from the cycle its halt attempt is scheduled for (nesdev wiki "DMA"):
+  // a reload (the buffer emptied) on the next put cycle, a load ($4015 enable
+  // with an empty buffer) on the get cycle 3 or 4 cycles after the write. Cycle
+  // indices count CPU cycles from power-on, the one about to begin being
+  // `Bus::cycles()`; get cycles are the even ones.
+  bool dmc_dma_request() const { return dmc_.buffer_empty && dmc_.bytes_left > 0 && cycle_ >= dmc_.dma_due; }
   u16 dmc_dma_address() const { return dmc_.address; }
+  u64 cycle_count() const { return cycle_; }
   void dmc_dma_complete(u8 value);
 
   // Audio out: 16-bit interleaved stereo at `kOutputHz` x rate scale.
@@ -116,8 +122,9 @@ class Apu {
     bool buffer_empty = true;
     u8 shift = 0, bits_left = 8;
     bool silence = true;
+    u64 dma_due = 0;  // first cycle a fetch may halt the CPU
     void restart();
-    void clock_timer();
+    void clock_timer(u64 now);
     void serialize(Archive& ar);
   };
 
@@ -129,7 +136,8 @@ class Apu {
   TriangleCh triangle_;
   NoiseCh noise_;
   DmcCh dmc_;
-  bool odd_cycle_ = false;  // pulse and noise timers run at half the CPU rate
+  bool odd_cycle_ = false;  // pulse, noise and DMC timers run at half the CPU rate (APU cycles)
+  u64 cycle_ = 0;           // CPU cycles since power-on (== Bus::cycles())
 
   // Frame sequencer
   bool five_step_ = false;

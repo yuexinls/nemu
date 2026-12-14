@@ -179,7 +179,19 @@ int main(int, char**) {
     b.w(0x8000, 2);
     CHECK_EQ(b.prg(0x8000), 8);
     CHECK_EQ(b.prg(0xE000), 11);
-    CHECK_EQ(b.prg(0x6000), -1);  // BNROM has no PRG RAM
+  }
+  // Boards without RAM logic: $6000-$7FFF is RAM if the header gives the cartridge
+  // some (iNES 1.0 always: 8 KB), open bus if a NES 2.0 header says there is none.
+  for (int mapper : {2, 3, 7, 11, 28, 34, 66, 78, 180}) {
+    Board with({.mapper = mapper, .prg16 = 8, .chr8 = mapper == 3 || mapper == 11 || mapper == 66 || mapper == 78 ? 4 : 0});
+    with.w(0x6123, 0x5C);
+    with.w(0x7FFF, 0x77);
+    CHECK_EQ(with.prg(0x6123), 0x5C);
+    CHECK_EQ(with.prg(0x7FFF), 0x77);
+    Board without({.mapper = mapper, .prg16 = 8, .chr8 = 0, .submapper = 0, .prg_ram_k = 0, .chr_ram_k = 8});
+    without.w(0x6123, 0x5C);
+    CHECK_EQ(without.prg(0x6123), -1);
+    if (with.prg(0x6123) != 0x5C || without.prg(0x6123) != -1) std::fprintf(stderr, "  (mapper %d)\n", mapper);
   }
   {
     Board b({.mapper = 34, .prg16 = 8, .chr8 = 8});  // CHR ROM -> NINA-001
