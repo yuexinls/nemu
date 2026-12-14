@@ -1,6 +1,6 @@
 # Nemu
 
-A NES emulator in C++20, built accuracy-first and verified against test ROMs.
+A Nintendo emulator in C++20, built accuracy-first and verified against test ROMs.
 (Working name. First of a planned series of Nintendo console emulators.)
 
 Also, most of the emulator code is 95% vibed by Claude so… yeah.
