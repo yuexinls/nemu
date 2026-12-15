@@ -11,3 +11,4 @@ nes/tests/roms/games/
 .vscode/
 __pycache__/
 HANDOFF.md
+NOTES.md

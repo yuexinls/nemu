@@ -95,6 +95,27 @@ void helpers() {
   CHECK(total == 60);
   carry = 0;
   CHECK(frames_for_vsync(0, 60.0988, carry) == 1);  // unknown refresh: one per swap
+  // Missed refreshes are caught up: 180 Hz presenting only 3 of every 4 refreshes
+  // (135 presents a second, the "45 fps" bug) still runs the game at 60.
+  total = 0;
+  carry = 0;
+  for (int i = 0; i < 135; ++i) total += frames_for_vsync(180.0, 60.0988, carry, (i % 3 == 2) ? 2.0 : 1.0);
+  CHECK(total == 60);
+  // ... with clock jitter around the grid, too; and at 60 Hz, a missed refresh means two frames.
+  total = 0;
+  carry = 0;
+  for (int i = 0; i < 135; ++i) total += frames_for_vsync(180.0, 60.0988, carry, (i % 3 == 2) ? 2.1 : 0.93);
+  CHECK(total == 60);
+  carry = 0;
+  CHECK(frames_for_vsync(60.0, 60.0988, carry, 2.04) == 2);
+  CHECK(frames_for_vsync(60.0, 60.0988, carry, 1.0) == 1);
+  CHECK(frames_for_vsync(60.0, 60.0988, carry, 9.0) == kMaxFramesPerPresent);  // a stall is not caught up
+  CHECK(frames_for_vsync(60.0, 60.0988, carry, 0.0) == 0);
+  // Off the grid (variable refresh): by the time that passed.
+  total = 0;
+  carry = 0;
+  for (int i = 0; i < 120; ++i) total += frames_for_vsync(180.0, 60.0988, carry, 1.5);  // 120 presents, one second
+  CHECK(total == 60);
 
   CHECK(key_from_qt(Qt::Key_X) == Key::X);
   CHECK(key_from_qt(Qt::Key_Z) == Key::Z);
@@ -622,6 +643,17 @@ int main(int argc, char** argv) {
     CHECK(!backend.displaySync());
     for (int i = 0; i < 60; ++i) backend.testSwap(t += 16'666'667, 60.0);
     CHECK(!backend.displaySync());  // latched off
+  }
+  {  // presents that keep missing refreshes: sync steps aside, and comes back when they follow again
+    Backend b2(silent, registry, options);
+    CHECK(b2.openFile(QString::fromStdString(game)));
+    u64 t = 1'000'000'000;
+    for (int i = 0; i < 40; ++i) b2.testSwap(t += 16'666'667, 60.0);
+    CHECK(b2.displaySync());
+    for (int i = 0; i < 40; ++i) b2.testSwap(t += 33'333'333, 60.0);  // every other refresh
+    CHECK(!b2.displaySync());
+    for (int i = 0; i < 60; ++i) b2.testSwap(t += 16'666'667, 60.0);
+    CHECK(b2.displaySync());
   }
 
   // A bad file: an error for the user (a dialog), and the game keeps running.

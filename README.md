@@ -27,6 +27,11 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 build\frontend\qt\Release\nemu-qt.exe [path\to\game.nes]
 ```
+After updating the sources, configure first (`cmake -B build`), then build:
+with `--parallel`, a build that has to re-run CMake itself may run it in several
+projects at once, which can fail with "MSB8066 Custom build for ...CMakeLists.txt"
+(running the build again gets past it).
+
 Build speed: `--parallel` builds several projects at once, and each project
 compiles its files in parallel (/MP). A rebuild after changes only recompiles
 what changed: there is no need to delete `build\` (only when CMake options

@@ -119,11 +119,13 @@ void Backend::swapped(u64 now) {
     swap_samples_ = 0;
     return;
   }
+  double refreshes = 1;  // screen refreshes since the last present (1 if unknown)
   if (last_swap_ns_ != 0) {
     const double dt = static_cast<double>(now - last_swap_ns_) * 1e-9;
     if (dt < 0.25) {  // a stall (window dragged...) is not a refresh interval
       swap_interval_ = swap_samples_ == 0 ? dt : swap_interval_ * 0.9 + dt * 0.1;
       ++swap_samples_;
+      refreshes = dt * hz;
     }
   }
   last_swap_ns_ = now;
@@ -139,8 +141,14 @@ void Backend::swapped(u64 now) {
       session_.set_display_sync(false);
     }
     return;
+  } else if (sync_on_ && swap_samples_ >= 30 && ratio > 1.5) {
+    // Presents keep missing refreshes (a busy machine, a variable-refresh
+    // screen): the emulation keeps its own time until they follow the screen again.
+    sync_on_ = false;
+    session_.set_display_sync(false);
   }
-  if (sync_on_) session_.tick(frames_for_vsync(hz, core_hz_, carry_));
+  // (Frames by the refreshes that really passed: a missed one is caught up, not lost.)
+  if (sync_on_) session_.tick(frames_for_vsync(hz, core_hz_, carry_, refreshes));
   // Keep refreshing every vsync while the game runs, frame or not.
   QMetaObject::invokeMethod(this, &Backend::renderWanted, Qt::QueuedConnection);
 }

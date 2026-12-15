@@ -122,21 +122,34 @@ inline QRectF picture_rect(QSizeF item, QSize display, qreal dpr, bool integer, 
   return {QPointF(x, y), size};
 }
 
-// Display sync: how many emulated frames to run at this screen refresh. When
-// the two rates are within kVsyncLock of each other (60 Hz screens for a
-// 60.0988 Hz NES), exactly one: the sound's rate control (up to 0.5%) absorbs
-// the difference, and every frame is shown exactly once. Otherwise (144 Hz...)
-// frames are spread over refreshes, carrying the remainder in `carry`.
+// Display sync: how many emulated frames to run at this present, given how
+// many screen refreshes passed since the last one (`refreshes`: measured from
+// the clock; 1 when presents keep up with the screen). A count close to a whole
+// number is taken as that number (vsync), so a missed refresh is caught up
+// instead of slowing the game down. When the two rates are within kVsyncLock
+// of each other (60 Hz screens for a 60.0988 Hz NES), exactly one frame per
+// refresh: the sound's rate control (up to 0.5%) absorbs the difference, and
+// every frame is shown exactly once. Otherwise (144 Hz, 180 Hz...) frames are
+// spread over refreshes, carrying the remainder in `carry`. At most
+// kMaxFramesPerPresent at once (a long stall is not caught up).
 constexpr double kVsyncLock = 0.004;
-inline int frames_for_vsync(double refresh_hz, double core_hz, double& carry) {
+constexpr int kMaxFramesPerPresent = 3;
+inline int frames_for_vsync(double refresh_hz, double core_hz, double& carry, double refreshes = 1.0) {
   if (refresh_hz <= 0 || core_hz <= 0) return 1;
+  if (refreshes <= 0) return 0;
+  const double whole = std::round(refreshes);
+  if (std::abs(refreshes - whole) < 0.25) refreshes = whole;  // on the vsync grid
   if (std::abs(refresh_hz / core_hz - 1) < kVsyncLock) {
     carry = 0;
-    return 1;
+    return std::min(static_cast<int>(refreshes), kMaxFramesPerPresent);
   }
-  carry += core_hz / refresh_hz;
-  const int n = static_cast<int>(carry);
+  carry += refreshes * core_hz / refresh_hz;
+  int n = static_cast<int>(carry);
   carry -= n;
+  if (n > kMaxFramesPerPresent) {
+    n = kMaxFramesPerPresent;
+    carry = 0;
+  }
   return n;
 }
 
