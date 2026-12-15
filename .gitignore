@@ -8,6 +8,7 @@ nes/tests/roms/blargg3/*.nes
 nes/tests/roms/blargg4/
 nes/tests/roms/holymapperel/
 nes/tests/roms/games/
+snes/tests/data/
 .vscode/
 __pycache__/
 HANDOFF.md

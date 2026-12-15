@@ -48,6 +48,12 @@ add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
 
+# ---- SNES core (M14: the 65C816 CPU; the rest of the console comes in M15+) ----
+file(GLOB SNES_CORE_SOURCES CONFIGURE_DEPENDS snes/core/*.cpp)
+add_library(snes_core STATIC ${SNES_CORE_SOURCES})
+target_include_directories(snes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(snes_core PUBLIC emu_common emu_warnings)
+
 # ---- the test console: a made-up core that keeps the Console interface general ----
 add_library(test_core STATIC testcore/testcore.cpp)
 target_include_directories(test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -214,6 +220,23 @@ if(NEMU_HOLYMAPPEREL_ROMS)
   endforeach()
 else()
   message(STATUS "Holy Mapperel ROMs not found in ${NEMU_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
+endif()
+
+# ---- SNES: the 65C816 ----
+add_executable(w65816_unit_test snes/tests/w65816_unit_test.cpp)
+target_link_libraries(w65816_unit_test PRIVATE snes_core)
+add_test(NAME w65816_unit_test COMMAND w65816_unit_test)
+# Tom Harte's SingleStepTests for the 65816 (2.6 GB; not in this repository):
+#   git clone --depth 1 https://github.com/SingleStepTests/65816 snes/tests/data/65816
+add_executable(w65816_test snes/tests/w65816_test.cpp)
+target_link_libraries(w65816_test PRIVATE snes_core)
+set(NEMU_65816_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/data/65816/v1 CACHE PATH
+    "Folder with SingleStepTests' 65816 v1/*.json files")
+if(EXISTS ${NEMU_65816_TESTS_DIR}/00.n.json)
+  add_test(NAME w65816_singlestep COMMAND w65816_test ${NEMU_65816_TESTS_DIR})
+  set_tests_properties(w65816_singlestep PROPERTIES TIMEOUT 1200)
+else()
+  message(STATUS "65816 SingleStepTests not found in ${NEMU_65816_TESTS_DIR}: skipping w65816_singlestep")
 endif()
 endif()  # NEMU_BUILD_TESTS
 

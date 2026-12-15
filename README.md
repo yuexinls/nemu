@@ -20,6 +20,14 @@ suite), `blargg3/` (mmc3_test) and `holymapperel/` (Holy Mapperel's `testroms`).
 The accuracy-pass suites go in `nes/tests/roms/blargg4/<suite name>/`, one
 folder per nes-test-roms suite, with any `rom_singles` moved up into it.
 
+The SNES CPU (65C816) is checked against Tom Harte's SingleStepTests, 2.6 GB
+of JSON that are not included either. To run them (about 15 s in Release):
+```
+git clone --depth 1 https://github.com/SingleStepTests/65816 snes/tests/data/65816
+cmake -B build
+```
+(or point `-DNEMU_65816_TESTS_DIR=` at another copy's `v1` folder).
+
 ## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
 ```
 cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
