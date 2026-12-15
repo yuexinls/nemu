@@ -80,7 +80,8 @@ bool Nes::load_state(const std::vector<u8>& in) {
 }
 
 const SystemInfo& Nes::system() const {
-  static const SystemInfo info{"nes", "Nintendo Entertainment System", {"nes"}};
+  // NTSC: 12 3/11 MHz pixel clock vs 135/22 MHz square-pixel rate -> 8:7 pixels.
+  static const SystemInfo info{"nes", "Nintendo Entertainment System", {"nes"}, 8.0 / 7.0};
   return info;
 }
 

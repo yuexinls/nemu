@@ -194,5 +194,60 @@ int main(int, char**) {
     CHECK_EQ(s.values[4], -5);                 // a button role on an axis input is skipped
     CHECK_EQ(s.values[5], 0);
   }
+  {  // remapping: a binding table replaces the defaults
+    InputMapper m;
+    Bindings b = Bindings::defaults();
+    b.keys[size_t(Role::A)] = {Key::Space, Key::K};
+    b.buttons[size_t(Role::A)] = {PadButton::West};
+    b.keys[size_t(Role::B)].clear();
+    m.set_bindings(b);
+    m.key(Key::X, true);  // no longer A
+    CHECK(!m.held(0, Role::A));
+    m.key(Key::K, true);
+    CHECK(m.held(0, Role::A));
+    m.key(Key::K, false);
+    m.key(Key::Space, true);
+    CHECK(m.held(0, Role::A));
+    m.key(Key::Z, true);  // B unbound on the keyboard
+    CHECK(!m.held(0, Role::B));
+    m.pad(1, PadButton::West, true);
+    CHECK(m.held(1, Role::A));
+    m.pad(1, PadButton::East, true);  // was A: now nothing
+    CHECK(m.held(1, Role::A) && !m.held(1, Role::B));
+    m.pad(1, PadButton::West, false);
+    CHECK(!m.held(1, Role::A));
+    m.pad(2, PadButton::South, true);  // B's pad button unchanged
+    CHECK(m.held(2, Role::B));
+    CHECK(m.bindings() == b);
+  }
+  {  // text form: round trip, defaults for what is missing, unknown names skipped
+    Bindings b = Bindings::defaults();
+    b.keys[size_t(Role::Start)] = {Key::Space, Key::KeypadEnter};
+    b.buttons[size_t(Role::Select)] = {};
+    b.keys[size_t(Role::L2)] = {Key::Num1};
+    const std::string text = b.to_text();
+    CHECK(text.find("Start=Space,KeypadEnter|Start") != std::string::npos);
+    CHECK(text.ends_with("Select=RShift|"));  // the last role: nothing after it
+    CHECK(Bindings::from_text(text) == b);
+    CHECK(Bindings::from_text("") == Bindings::defaults());
+    CHECK(Bindings::from_text(Bindings::defaults().to_text()) == Bindings::defaults());
+    const Bindings odd = Bindings::from_text("A=Space,NoSuchKey|Banana,North;Bogus=X|South;StickX=Q|;garbage");
+    CHECK(odd.keys[size_t(Role::A)] == std::vector<Key>{Key::Space});
+    CHECK(odd.buttons[size_t(Role::A)] == std::vector<PadButton>{PadButton::North});
+    CHECK(odd.keys[size_t(Role::B)] == Bindings::defaults().keys[size_t(Role::B)]);  // missing: default
+    CHECK(odd.keys[size_t(Role::StickX)].empty());                                     // axes: never bound
+    CHECK(Bindings::from_text("A=|").keys[size_t(Role::A)].empty());                    // explicitly nothing
+  }
+  {  // names: every key and button survives id -> enum; labels exist
+    for (int k = 1; k < int(Key::Count_); ++k) {
+      CHECK(key_from_id(key_id(Key(k))) == Key(k));
+      CHECK(std::string(key_label(Key(k))).size() > 0);
+    }
+    for (int p = 1; p < int(PadButton::Count_); ++p) CHECK(pad_button_from_id(pad_button_id(PadButton(p))) == PadButton(p));
+    CHECK(key_from_id("Nope") == Key::Unknown && pad_button_from_id("") == PadButton::Unknown);
+    CHECK(std::string(key_label(Key::RShift)) == "Right Shift" && std::string(key_id(Key::RShift)) == "RShift");
+    CHECK(role_from_id("Select") == Role::Select && std::string(role_label(Role::Stick2X)) == "Right stick X");
+    CHECK(!is_button_role(Role::None) && is_button_role(Role::Select) && !is_button_role(Role::StickX));
+  }
   return test_exit_code("input_map_test");
 }

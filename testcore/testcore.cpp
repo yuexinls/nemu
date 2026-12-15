@@ -22,7 +22,7 @@ enum PadInput { Fire = 0, StickX = 1, StickY = 2 };
 TestConsole::TestConsole() : pixels_(static_cast<size_t>(2 * kWidth) * (2 * kHeight)) {}
 
 const SystemInfo& TestConsole::system() const {
-  static const SystemInfo info{"test", "Nemu test console", {"ntest"}};
+  static const SystemInfo info{"test", "Nemu test console", {"ntest"}, 1.0};
   return info;
 }
 

@@ -43,7 +43,10 @@ void EmulationThread::step() {
       for (int p = 0; p < ports_ && p < kPorts; ++p) console_.set_input(p, input_[static_cast<size_t>(p)]);
     }
     const int n = frames_per_step_;
-    for (int i = 0; i < n; ++i) console_.run_frame();
+    for (int i = 0; i < n; ++i) {
+      console_.run_frame();
+      if (each_frame_) each_frame_(console_);
+    }
     if (after_step_) after_step_(console_, n);
     ++steps_;
     publish();

@@ -6,6 +6,8 @@
 
 #pragma once
 #include <array>
+#include <string>
+#include <vector>
 
 #include "common/console.h"
 #include "frontend/keys.h"
@@ -16,7 +18,8 @@ namespace emu::frontend {
 // common/console.h); a console's DeviceDesc then says which roles drive which
 // of its inputs. Nothing here knows any particular console.
 //
-// Default bindings:
+// Which keys and buttons drive which role is a Bindings table (remappable;
+// stored as text in the shell's settings). Default bindings:
 //   keyboard (port 0): arrows or WASD = D-pad, X = A, Z = B, V = X, C = Y,
 //                      Q = L, E = R, Return = Start, Right Shift = Select
 //   gamepad N (port N): buttons by position (South = B, East = A, West = Y,
@@ -25,8 +28,33 @@ namespace emu::frontend {
 //                      left stick = StickX/Y, right stick = Stick2X/Y
 // With no stick deflected, StickX/Y follow the D-pad (full deflection), so an
 // analog-only input is still playable from the keyboard.
+// Button roles to keyboard keys (port 0) and gamepad buttons (every pad, its
+// own port). Triggers count as L2/R2 beyond kTriggerThreshold, whatever the table.
+struct Bindings {
+  static constexpr size_t kRoles = static_cast<size_t>(Role::Count_);
+  std::array<std::vector<Key>, kRoles> keys{};
+  std::array<std::vector<PadButton>, kRoles> buttons{};
+
+  static Bindings defaults();
+  // "Up=Up,W|DpadUp;A=X|East;..." - every button role, in Role order. Parsing
+  // starts from the defaults: a role that is missing keeps its default, an
+  // unknown name is skipped (so files from other versions still load).
+  std::string to_text() const;
+  static Bindings from_text(const std::string& text);
+  bool operator==(const Bindings&) const = default;
+};
+
+const char* role_id(Role r);              // "Select"
+const char* role_label(Role r);           // "Select", "L2", "Stick X"...
+Role role_from_id(const std::string& id);  // Role::None if none
+constexpr bool is_button_role(Role r) { return r > Role::None && r < Role::StickX; }
+
 class InputMapper {
  public:
+  InputMapper() : bindings_(Bindings::defaults()) {}
+  void set_bindings(const Bindings& b) { bindings_ = b; }
+  const Bindings& bindings() const { return bindings_; }
+
   static constexpr int kPorts = 4;
   static constexpr int kMaxPads = 4;
   static constexpr int kTriggerThreshold = 8000;  // a trigger counts as L2/R2 pressed beyond this
@@ -49,6 +77,7 @@ class InputMapper {
 
  private:
   bool raw(int port, Role r) const;  // before opposite-direction cleaning
+  Bindings bindings_;
 
   std::array<bool, static_cast<size_t>(Key::Count_)> keys_{};
   std::array<std::array<bool, static_cast<size_t>(PadButton::Count_)>, kMaxPads> pads_{};

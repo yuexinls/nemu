@@ -50,6 +50,10 @@ class Nes final : public Console {
   // "ram" (2 KB, $0000), and "prg_ram" ($6000; persistent as "<game>.sav" on
   // battery-backed boards) when the cartridge has any.
   std::vector<MemoryRegion> memory_regions() override;
+  bool set_read_patches(const std::vector<ReadPatch>& patches) override {
+    bus_.set_read_patches(patches);
+    return true;
+  }
   // "mmc3_irq": which MMC3 revision's IRQ counter to emulate (next load).
   std::vector<OptionDesc> options() const override;
   bool set_option(const std::string& id, int choice) override;

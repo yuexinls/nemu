@@ -26,10 +26,13 @@
 #include "common/tests/test_util.h"
 #include "frontend/cores.h"
 #include "frontend/qt/backend.h"
+#include "frontend/qt/achievements.h"
 #include "frontend/qt/emulator_view.h"
+#include <QUrlQuery>
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
 #include "frontend/qt/settings.h"
+#include "nes/core/nes.h"
 #include "frontend/qt/qt_keys.h"
 
 Q_IMPORT_QML_PLUGIN(NemuPlugin)  // the static QML module "Nemu"
@@ -60,6 +63,14 @@ void helpers() {
   CHECK(picture_rect({100, 100}, {0, 0}, 1.0, true).isEmpty());
   r = picture_rect({512, 448}, {512, 448}, 1.0, true);  // another display size (SNES hi-res)
   CHECK(r == QRectF(0, 0, 512, 448));
+  // TV shape (NES 8:7): whole pixels vertically, 8/7 as wide; still centred and fitting.
+  r = picture_rect({1000, 720}, {256, 240}, 1.0, true, 8.0 / 7.0);
+  CHECK(qFuzzyCompare(r.height(), 720.0) && qFuzzyCompare(r.width(), 256.0 * 3 * 8 / 7));
+  CHECK(r.width() <= 1000 && qFuzzyCompare(r.x(), std::floor((1000 - r.width()) / 2)));
+  r = picture_rect({800, 720}, {256, 240}, 1.0, true, 8.0 / 7.0);  // 3x would be 877 wide: 2x
+  CHECK(qFuzzyCompare(r.height(), 480.0) && r.width() <= 800);
+  r = picture_rect({800, 720}, {256, 240}, 1.0, false, 8.0 / 7.0);  // stretch: fills the width
+  CHECK(qFuzzyCompare(r.width(), 800.0) && qFuzzyCompare(r.height(), 800.0 / (256.0 * 8 / 7) * 240));
 
   // Display sync: 60 Hz and 59.94 Hz screens lock 1:1 to the NES's 60.0988 Hz;
   // 144 Hz spreads 60.0988 frames over 144 refreshes; 50 Hz runs 6 in 5.
@@ -87,14 +98,26 @@ void helpers() {
   CHECK(key_from_qt(Qt::Key_Enter) == Key::Return);
   CHECK(key_from_qt(Qt::Key_Return) == Key::Return);
   CHECK(key_from_qt(Qt::Key_Tab) == Key::Tab);
-  CHECK(key_from_qt(Qt::Key_F5) == Key::Unknown);  // a shortcut, not a game key
+  CHECK(key_from_qt(Qt::Key_F5) == Key::F5);
+  CHECK(key_from_qt(Qt::Key_Space) == Key::Space);
+  CHECK(key_from_qt(Qt::Key_7) == Key::Num7);
+  CHECK(key_from_qt(Qt::Key_7, 0, 0, Qt::KeypadModifier) == Key::Keypad7);
+  CHECK(key_from_qt(Qt::Key_Enter, 0, 0, Qt::KeypadModifier) == Key::KeypadEnter);
+  CHECK(key_from_qt(Qt::Key_Control) == Key::LCtrl);  // no native code: the left one
+  CHECK(key_from_qt(Qt::Key_AltGr) == Key::RAlt);
+  CHECK(key_from_qt(Qt::Key_QuoteLeft) == Key::Grave);
+  CHECK(key_from_qt(Qt::Key_Eacute) == Key::Unknown);  // (French keys beyond the US set: not bindable)
   CHECK(key_from_qt(Qt::Key_Shift, 0, 0) == Key::RShift);  // no native code: any Shift
 #if defined(Q_OS_WIN)
   CHECK(key_from_qt(Qt::Key_Shift, 0x36, 0) == Key::RShift);
-  CHECK(key_from_qt(Qt::Key_Shift, 0x2A, 0) == Key::Unknown);
+  CHECK(key_from_qt(Qt::Key_Shift, 0x2A, 0) == Key::LShift);
+  CHECK(key_from_qt(Qt::Key_Control, 0x11D, 0) == Key::RCtrl);
+  CHECK(key_from_qt(Qt::Key_Control, 0x1D, 0) == Key::LCtrl);
 #elif !defined(Q_OS_MACOS)
   CHECK(key_from_qt(Qt::Key_Shift, 62, 0) == Key::RShift);
-  CHECK(key_from_qt(Qt::Key_Shift, 50, 0) == Key::Unknown);
+  CHECK(key_from_qt(Qt::Key_Shift, 50, 0) == Key::LShift);
+  CHECK(key_from_qt(Qt::Key_Control, 105, 0) == Key::RCtrl);
+  CHECK(key_from_qt(Qt::Key_Alt, 64, 0) == Key::LAlt);
 #endif
 }
 
@@ -106,6 +129,8 @@ bool wait_for(F done, int ms = 5000) {
   }
   return done();
 }
+
+QObject* settings_dialog_of(QQuickWindow* w) { return w->findChild<QObject*>("settingsDialog"); }
 
 // The library page in the real window: empty state, a folder scanned, a game
 // played with Enter, back with Ctrl+L, play time and a snapshot recorded,
@@ -127,13 +152,23 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   GameListModel games(&library);
   backend.setLibrary(&library);
   Settings settings(data + "/settings.ini");
+  Achievements achievements;  // with a fake server that accepts one password
+  achievements.setTransport([](const QString&, const QByteArray& post, const QString&, Achievements::Done done) {
+    const QUrlQuery q(QString::fromUtf8(post));
+    const QByteArray body = q.queryItemValue("p") == "secret"
+        ? R"({"Success":true,"User":"Tester","DisplayName":"Tester","Token":"T","Score":1,"SoftcoreScore":42,"Messages":0,"Permissions":1,"AccountType":"Registered"})"
+        : R"({"Success":false,"Error":"Unknown request"})";
+    QMetaObject::invokeMethod(qApp, [done, body] { done(200, body); }, Qt::QueuedConnection);
+  });
+  backend.setAchievements(&achievements);
 
   QQmlApplicationEngine engine;
   engine.addImportPath("qrc:/qt/qml");
   engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)},
                                {"library", QVariant::fromValue(&library)},
                                {"games", QVariant::fromValue(&games)},
-                               {"settings", QVariant::fromValue(&settings)}});
+                               {"settings", QVariant::fromValue(&settings)},
+                               {"achievements", QVariant::fromValue(&achievements)}});
   engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
   CHECK(engine.rootObjects().size() == 1);
   if (engine.rootObjects().isEmpty()) return;
@@ -165,6 +200,136 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_3);
   CHECK(backend.slot() == 3);
   CHECK(settings.intValue("states/slot", 0) == 3);  // remembered
+
+  // F12: a PNG screenshot that Qt reads back as the very frame.
+  backend.setPaused(true);
+  QTest::qWait(50);
+  const FrameCopy shot_frame = backend.frame();
+  QTest::keyClick(window, Qt::Key_F12);
+  const QString shot_path = data + "/screenshots/nes/Nestest (World)_001.png";
+  CHECK(wait_for([&] { return QFile::exists(shot_path); }));
+  QTest::qWait(50);
+  const QImage shot(shot_path);
+  CHECK(shot.width() == 256 && shot.height() == 240);
+  bool same = !shot.isNull();
+  for (int y = 0; same && y < 240; ++y)
+    for (int x = 0; same && x < 256; ++x)
+      same = (shot.pixel(x, y) & 0xffffff) == (shot_frame.pixels[static_cast<size_t>(y) * 256 + static_cast<size_t>(x)] & 0xffffff);
+  CHECK(same);
+  backend.setPaused(false);
+
+  // TV shape: 8:7 pixels, remembered.
+  CHECK(qFuzzyCompare(backend.pixelAspect(), 8.0 / 7.0));
+  view->setTvShape(true);
+  CHECK(qFuzzyCompare(view->pictureRect().width() / view->pictureRect().height(), 256.0 * 8 / 7 / 240));
+  CHECK(settings.boolValue("view/tvShape", false));
+  view->setTvShape(false);
+  view->setSmoothPixels(true);
+  CHECK(settings.boolValue("view/smooth", false));
+  view->setSmoothPixels(false);
+  backend.setVolume(40);
+  CHECK(settings.intValue("audio/volume", 0) == 40 && backend.session().volume() == 40);
+
+  // Remapping by capture: K becomes A (X stays), P is refused (Nemu's pause key),
+  // Esc cancels; a gamepad button moves from Y to B. All remembered.
+  QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
+  auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
+  CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
+  const int A = static_cast<int>(emu::Role::A), B = static_cast<int>(emu::Role::B), Y = static_cast<int>(emu::Role::Y);
+  backend.startCapture(A, false);
+  CHECK(backend.captureRole() == A && !backend.capturePad());
+  QTest::keyClick(window, Qt::Key_P);  // refused, still capturing, not paused
+  CHECK(backend.captureRole() == A && !backend.paused());
+  QTest::keyClick(window, Qt::Key_K);
+  CHECK(backend.captureRole() == -1);
+  CHECK(backend.keysText(A) == "X, K");
+  CHECK(settings.value("input/bindings").toString().contains("A=X,K|"));
+  backend.startCapture(B, false);
+  QTest::keyClick(window, Qt::Key_Escape);  // cancels, and the dialog stays open
+  CHECK(backend.captureRole() == -1 && backend.keysText(B) == "Z");
+  CHECK(settings_dialog->property("visible").toBool());
+  backend.startCapture(B, true);
+  QTest::keyClick(window, Qt::Key_J);  // keys do nothing while waiting for a pad button
+  CHECK(backend.captureRole() == B);
+  Event pad_down;
+  pad_down.type = Event::Type::PadDown;
+  pad_down.pad = 0;
+  pad_down.button = PadButton::West;
+  backend.padEvent(pad_down);
+  CHECK(backend.captureRole() == -1);
+  CHECK(backend.buttonsText(B).startsWith("South") && backend.buttonsText(B).contains("West"));
+  CHECK(backend.buttonsText(Y).isEmpty());  // taken from Y
+  QMetaObject::invokeMethod(settings_dialog, "close");
+  CHECK(wait_for([&] { return view->hasActiveFocus(); }));
+  QTest::keyPress(window, Qt::Key_K);  // and K plays as A
+  CHECK(backend.input().held(0, emu::Role::A));
+  QTest::keyRelease(window, Qt::Key_K);
+  // RetroAchievements: signing in through the settings form.
+  QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+  if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 4);
+  auto* ra_user = window->findChild<QQuickItem*>("raUser");
+  auto* ra_password = window->findChild<QQuickItem*>("raPassword");
+  CHECK(ra_user && ra_password);
+  if (ra_user && ra_password) {
+    QTest::qWait(200);
+    ra_user->setProperty("text", "Tester");
+    ra_password->forceActiveFocus();
+    for (char ch : std::string("secret")) QTest::keyClick(window, ch);
+    CHECK(ra_password->property("text").toString() == "secret");
+    QTest::keyClick(window, Qt::Key_Return);
+    CHECK(wait_for([&] { return achievements.loggedIn(); }));
+    CHECK(wait_for([&] { return ra_password->property("text").toString().isEmpty(); }));  // not kept in the form
+    QTest::qWait(300);
+    window->grabWindow().save("/tmp/settings_ach_in.png");
+  }
+  QMetaObject::invokeMethod(settings_dialog_of(window), "close");
+
+  // Cheats: typed into the dialog, applied at once to the running game; a bad code is refused.
+  CHECK(backend.checkCheat("SXIOPO").isEmpty() && !backend.checkCheat("HELLO").isEmpty());
+  auto* cheats_dialog = window->findChild<QObject*>("cheatsDialog");
+  CHECK(cheats_dialog != nullptr);
+  if (cheats_dialog) {
+    QMetaObject::invokeMethod(cheats_dialog, "open");
+    CHECK(wait_for([&] { return cheats_dialog->property("visible").toBool(); }));
+    for (char ch : std::string("0010:5A")) QTest::keyClick(window, ch);
+    QTest::keyClick(window, Qt::Key_Return);
+    CHECK(library.cheats(backend.gameHash()).size() == 1);
+    CHECK(backend.activeCheats() == 1);
+    auto* nes = dynamic_cast<emu::nes::Nes*>(backend.session().console());
+    CHECK(nes && wait_for([&] { return nes->bus().ram()[0x10] == 0x5A; }));
+    for (char ch : std::string("HELLO")) QTest::keyClick(window, ch);
+    QTest::keyClick(window, Qt::Key_Return);
+    CHECK(library.cheats(backend.gameHash()).size() == 1);  // refused
+    auto* err_label = window->findChild<QObject*>("cheatError");
+    CHECK(err_label && err_label->property("text").toString().contains("Game Genie"));
+    library.setCheatEnabled(library.cheats(backend.gameHash()).first().toMap().value("id").toLongLong(), false);
+    CHECK(backend.activeCheats() == 0);
+    QMetaObject::invokeMethod(cheats_dialog, "close");
+  }
+  // Mods: a patch added for the game takes effect when it restarts.
+  {
+    const QString ips = dir.filePath("hack.ips");
+    QFile f(ips);
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray("PATCH\x00\x00\x10\x00\x01\x77" "EOF", 14));
+    f.close();
+    CHECK(library.addMod(backend.gameHash(), dir.filePath("notes.txt")).contains("IPS or BPS"));
+    CHECK(library.addMod(backend.gameHash(), ips).isEmpty());
+    CHECK(QFile::exists(data + "/mods/" + backend.gameHash() + "/hack.ips"));  // Nemu's copy
+    backend.restartGame();
+    auto* nes = dynamic_cast<emu::nes::Nes*>(backend.session().console());
+    CHECK(nes && nes->bus().read(0xC000) == 0x77);
+    library.setModEnabled(library.mods(backend.gameHash()).first().toMap().value("id").toLongLong(), false);
+    backend.restartGame();
+    CHECK(nes && nes->bus().read(0xC000) != 0x77);
+  }
+  {  // a new start reads them back
+    Backend again(silent, registry, options);
+    again.setBindingsText(settings.value("input/bindings").toString());
+    CHECK(again.keysText(A) == "X, K" && again.buttonsText(Y).isEmpty());
+    again.resetBindings();
+    CHECK(again.keysText(A) == "X" && again.bindings() == Bindings::defaults());
+  }
   view->setIntegerScale(false);
   CHECK(!settings.boolValue("view/integerScale", true));
   QTest::qWait(1300);  // a little play time

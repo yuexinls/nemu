@@ -7,7 +7,10 @@
 #pragma once
 #include <array>
 
+#include <vector>
+
 #include "common/archive.h"
+#include "common/console.h"
 #include "nes/core/apu.h"
 #include "nes/core/cartridge.h"
 #include "nes/core/mapper.h"
@@ -90,7 +93,11 @@ class Bus {
 
   void serialize(Archive& ar);
 
+  // Game Genie style cheats on cartridge reads ($4020-$FFFF); see Console::set_read_patches.
+  void set_read_patches(std::vector<Console::ReadPatch> patches) { read_patches_ = std::move(patches); }
+
  private:
+  std::vector<Console::ReadPatch> read_patches_;
   std::array<u8, 0x800> ram_{};
   u8 open_bus_ = 0;
   u64 cycles_ = 0;

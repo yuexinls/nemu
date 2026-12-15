@@ -15,7 +15,7 @@
 
 #include "common/patch.h"
 #include "common/state_file.h"
-#include "frontend/bmp.h"
+#include "frontend/png.h"
 #include "frontend/frame_pacer.h"
 #include "frontend/paths.h"
 
@@ -94,7 +94,13 @@ void Session::on_core(const std::function<void(Console&)>& fn) {
 }
 
 void Session::start_thread() {
-  auto t = std::make_unique<EmulationThread>(*console_, [this](Console&, int) { pump_audio(); });
+  auto t = std::make_unique<EmulationThread>(*console_, [this](Console&, int) {
+    apply_ram_cheats();
+    pump_audio();
+  });
+  t->set_each_frame([this](Console& c) {
+    if (each_frame) each_frame(c);
+  });
   t->set_frame_ready([this] {
     if (on_frame) on_frame();
   });
@@ -164,6 +170,19 @@ bool Session::load(const std::string& path) {
     patched_with = Session::file_name(patch_path);
     break;
   }
+  for (const std::string& mod : load_patches_) {  // mods, in order
+    std::vector<u8> patch;
+    std::string err;
+    if (!read_file(mod, patch)) {
+      error("Cannot open the mod '" + Session::file_name(mod) + "'.");
+      return false;
+    }
+    if (!apply_patch(data, patch, err)) {
+      error("Cannot apply the mod '" + Session::file_name(mod) + "': " + err);
+      return false;
+    }
+    patched_with += (patched_with.empty() ? "" : ", ") + Session::file_name(mod);
+  }
 
   // Pick the console: the fixed one, or the registry's choice (a new core
   // only when the system changes; on failure the old game keeps running).
@@ -190,6 +209,8 @@ bool Session::load(const std::string& path) {
     owned_ = std::move(fresh);
     console_ = owned_.get();
   }
+  console_->set_read_patches({});  // a new game starts without the old one's cheats
+  ram_cheats_.clear();
 
   game_path_ = path;
   paused_ = false;
@@ -210,6 +231,32 @@ bool Session::load(const std::string& path) {
   return true;
 }
 
+bool Session::set_cheats(const std::vector<Cheat>& cheats) {
+  if (!console_) return cheats.empty();
+  std::vector<Console::ReadPatch> reads;
+  std::vector<Cheat> ram;
+  for (const Cheat& c : cheats) {
+    if (c.kind == Cheat::Kind::RamWrite) ram.push_back(c);
+    else reads.push_back({c.address, c.value, c.compare});
+  }
+  bool ok = true;
+  on_core([&](Console& con) {
+    ok = con.set_read_patches(reads);
+    if (!ok) con.set_read_patches({});
+    ram_cheats_ = ram;
+  });
+  if (!ok) message("This console cannot apply cartridge cheats; only RAM cheats are on");
+  return ok;
+}
+
+void Session::apply_ram_cheats() {
+  if (ram_cheats_.empty()) return;
+  const auto regions = console_->memory_regions();
+  for (const Cheat& c : ram_cheats_)
+    for (const MemoryRegion& r : regions)
+      if (r.mapped && c.address >= r.address && c.address < r.address + r.size) r.data[c.address - r.address] = c.value;
+}
+
 void Session::close() {
   if (!has_game()) return;
   {
@@ -219,6 +266,8 @@ void Session::close() {
   do_flush_saves();
   game_path_.clear();
   saves_.clear();
+  ram_cheats_.clear();
+  if (console_) console_->set_read_patches({});
   devices_.clear();
   paused_ = false;
   fast_forward_ = false;
@@ -323,8 +372,13 @@ void Session::pump_audio() {
     std::vector<s16> silence(2 * (audio_target_ / 2), 0);
     audio_.queue_audio(silence.data(), audio_target_ / 2);
   }
-  for (size_t n; (n = console_->drain_audio(audio_buf_.data(), 4096)) > 0;)
-    if (play) audio_.queue_audio(audio_buf_.data(), n);
+  const int volume = volume_;
+  for (size_t n; (n = console_->drain_audio(audio_buf_.data(), 4096)) > 0;) {
+    if (!play) continue;
+    if (volume < 100)  // (the output is never louder than the console: no clipping to handle)
+      for (size_t i = 0; i < 2 * n; ++i) audio_buf_[i] = static_cast<s16>(audio_buf_[i] * volume / 100);
+    audio_.queue_audio(audio_buf_.data(), n);
+  }
   if (!play) return;
 
   size_t queued = audio_.audio_queued();
@@ -341,7 +395,11 @@ void Session::pump_audio() {
 void Session::run_step() {
   if (thread_ || !has_game() || paused_) return;
   const int frames = fast_forward_ ? kFastForwardFactor : 1;
-  for (int i = 0; i < frames; ++i) console_->run_frame();
+  for (int i = 0; i < frames; ++i) {
+    console_->run_frame();
+    if (each_frame) each_frame(*console_);
+  }
+  apply_ram_cheats();
   pump_audio();
   frames_since_check_ += frames;
   if (frames_since_check_ >= kSaveRamCheckFrames) {
@@ -420,19 +478,19 @@ void Session::do_load_state(int slot) {
 void Session::do_screenshot() {
   const VideoFrame v = console_->video();
   if (!v.pixels) return message("Could not save screenshot");
-  std::vector<u32> packed;  // write_bmp wants rows back to back
+  std::vector<u32> packed;  // write_png wants rows back to back
   for (int y = 0; y < v.height; ++y) {
     const u32* row = v.pixels + static_cast<size_t>(y) * static_cast<size_t>(v.pitch > 0 ? v.pitch : v.width);
     packed.insert(packed.end(), row, row + v.width);
   }
   for (int n = 1; n < 10000; ++n) {
     char name[32];
-    std::snprintf(name, sizeof name, "_%03d.bmp", n);
+    std::snprintf(name, sizeof name, "_%03d.png", n);
     const std::string path = data_path("screenshots", game_name() + name);
     std::error_code ec;
     if (fs::exists(utf8_path(path), ec)) continue;
     fs::create_directories(utf8_path(path).parent_path(), ec);
-    message(write_bmp(path, packed.data(), v.width, v.height) ? "Saved " + file_name(path)
+    message(write_png(path, packed.data(), v.width, v.height) ? "Saved " + file_name(path)
                                                                : "Could not save screenshot");
     return;
   }

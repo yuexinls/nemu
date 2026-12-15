@@ -13,37 +13,59 @@ namespace emu::frontend {
 
 namespace {
 
+// SDL scan codes are USB HID usage ids (fixed numbers), so one table covers
+// every key: physical keys, as on a US layout.
+static_assert(int(Key::Z) - int(Key::A) == 25 && int(Key::Num9) - int(Key::Num1) == 8 &&
+              int(Key::F12) - int(Key::F1) == 11 && int(Key::Keypad9) - int(Key::Keypad1) == 8,
+              "to_key() counts on these runs of keys being contiguous");
+
 Key to_key(SDL_Scancode sc) {
-  switch (sc) {
-    case SDL_SCANCODE_UP: return Key::Up;
-    case SDL_SCANCODE_DOWN: return Key::Down;
-    case SDL_SCANCODE_LEFT: return Key::Left;
-    case SDL_SCANCODE_RIGHT: return Key::Right;
-    case SDL_SCANCODE_W: return Key::W;
-    case SDL_SCANCODE_A: return Key::A;
-    case SDL_SCANCODE_S: return Key::S;
-    case SDL_SCANCODE_D: return Key::D;
-    case SDL_SCANCODE_Z: return Key::Z;
-    case SDL_SCANCODE_X: return Key::X;
-    case SDL_SCANCODE_C: return Key::C;
-    case SDL_SCANCODE_V: return Key::V;
-    case SDL_SCANCODE_Q: return Key::Q;
-    case SDL_SCANCODE_E: return Key::E;
-    case SDL_SCANCODE_RETURN: return Key::Return;
-    case SDL_SCANCODE_RSHIFT: return Key::RShift;
-    case SDL_SCANCODE_ESCAPE: return Key::Escape;
-    case SDL_SCANCODE_TAB: return Key::Tab;
-    case SDL_SCANCODE_P: return Key::P;
-    case SDL_SCANCODE_R: return Key::R;
-    case SDL_SCANCODE_M: return Key::M;
-    case SDL_SCANCODE_F5: return Key::F5;
-    case SDL_SCANCODE_F8: return Key::F8;
-    case SDL_SCANCODE_F11: return Key::F11;
-    case SDL_SCANCODE_F12: return Key::F12;
-    case SDL_SCANCODE_1: return Key::Num1;
-    case SDL_SCANCODE_2: return Key::Num2;
-    case SDL_SCANCODE_3: return Key::Num3;
-    case SDL_SCANCODE_4: return Key::Num4;
+  const int c = static_cast<int>(sc);
+  if (c >= 4 && c <= 29) return static_cast<Key>(static_cast<int>(Key::A) + (c - 4));         // A..Z
+  if (c >= 30 && c <= 38) return static_cast<Key>(static_cast<int>(Key::Num1) + (c - 30));   // 1..9
+  if (c >= 58 && c <= 69) return static_cast<Key>(static_cast<int>(Key::F1) + (c - 58));     // F1..F12
+  if (c >= 89 && c <= 97) return static_cast<Key>(static_cast<int>(Key::Keypad1) + (c - 89));  // keypad 1..9
+  switch (c) {
+    case 39: return Key::Num0;
+    case 40: return Key::Return;
+    case 41: return Key::Escape;
+    case 42: return Key::Backspace;
+    case 43: return Key::Tab;
+    case 44: return Key::Space;
+    case 45: return Key::Minus;
+    case 46: return Key::Equals;
+    case 47: return Key::LeftBracket;
+    case 48: return Key::RightBracket;
+    case 49: return Key::Backslash;
+    case 51: return Key::Semicolon;
+    case 52: return Key::Apostrophe;
+    case 53: return Key::Grave;
+    case 54: return Key::Comma;
+    case 55: return Key::Period;
+    case 56: return Key::Slash;
+    case 73: return Key::Insert;
+    case 74: return Key::Home;
+    case 75: return Key::PageUp;
+    case 76: return Key::Delete;
+    case 77: return Key::End;
+    case 78: return Key::PageDown;
+    case 79: return Key::Right;
+    case 80: return Key::Left;
+    case 81: return Key::Down;
+    case 82: return Key::Up;
+    case 84: return Key::KeypadDivide;
+    case 85: return Key::KeypadMultiply;
+    case 86: return Key::KeypadMinus;
+    case 87: return Key::KeypadPlus;
+    case 88: return Key::KeypadEnter;
+    case 98: return Key::Keypad0;
+    case 99: return Key::KeypadPeriod;
+    case 224: return Key::LCtrl;
+    case 225: return Key::LShift;
+    case 226: return Key::LAlt;
+    case 228: return Key::RCtrl;
+    case 229: return Key::RShift;
+    case 230: return Key::RAlt;
     default: return Key::Unknown;
   }
 }

@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantList>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
@@ -37,6 +38,10 @@ struct LibraryGame {
   bool hidden = false;
   QString snapshot;     // file of its snapshot, or empty
   qint64 snapshot_time = 0;  // when it was taken (ms): a new one is a new URL for QML's image cache
+  QString db_name;      // the game database's name ("Legend of Zelda, The (USA)"), if it knows the game
+  QString boxart;       // file of its box art, or empty
+  int boxart_state = 0; // 0 not looked for, 1 have it, 2 none found
+  qint64 boxart_time = 0;  // ms: when box art was got or last looked for
 };
 
 // The game library: folders of games, identified by content hash, with play
@@ -100,6 +105,24 @@ class Library : public QObject {
   void updateSession(qint64 session, qint64 seconds);
 
   QString snapshotPath(const QString& hash) const;
+  QString boxartPath(const QString& hash) const;  // <data_dir>/boxart/<hash>.png
+  void setDbName(const QString& hash, const QString& name);
+  void setBoxart(const QString& hash, bool found);  // box art written (or none found) for a game
+
+  // Cheats per game: [{id, code, name, enabled}], in the order added.
+  Q_INVOKABLE QVariantList cheats(const QString& hash) const;
+  Q_INVOKABLE qint64 addCheat(const QString& hash, const QString& code, const QString& name);
+  Q_INVOKABLE void setCheatEnabled(qint64 id, bool on);
+  Q_INVOKABLE void removeCheat(qint64 id);
+  // Mods per game: IPS/BPS patches copied into <data>/mods/<hash>/, applied in
+  // list order when the game starts. [{id, file, name, enabled}].
+  Q_INVOKABLE QVariantList mods(const QString& hash) const;
+  QStringList enabledModFiles(const QString& hash) const;
+  Q_INVOKABLE QString addMod(const QString& hash, const QString& file);  // "" or why not
+  Q_INVOKABLE QString addModUrl(const QString& hash, const QUrl& url) { return addMod(hash, url.toLocalFile()); }
+  Q_INVOKABLE void setModEnabled(qint64 id, bool on);
+  Q_INVOKABLE void moveMod(qint64 id, int delta);  // -1 earlier, +1 later
+  Q_INVOKABLE void removeMod(qint64 id);           // and deletes Nemu's copy
   void noteSnapshot(const QString& hash);  // a new snapshot was written: the list shows it
 
   // Hash and system of a game file's contents (any thread).
@@ -108,6 +131,8 @@ class Library : public QObject {
  signals:
   void gamesChanged();
   void foldersChanged();
+  void cheatsChanged(const QString& hash);
+  void modsChanged(const QString& hash);
   void scanningChanged();
   void scanProgress(int files);
 
@@ -125,6 +150,8 @@ class Library : public QObject {
   static ScanResult scan(const CoreRegistry& registry, const QStringList& folders, const QHash<QString, FileRow>& known,
                          const QStringList& patterns, std::atomic<bool>& cancel, const std::function<void(int)>& progress);
   void applyScan(const ScanResult& result);
+  QString hashOf(const char* table, qint64 id) const;
+  void emitFor(const char* table, qint64 id, void (Library::*signal)(const QString&));
   void upsertFile(const FileRow& f);
   void ensureGame(const QString& hash, const QString& system);
   QStringList patterns() const;

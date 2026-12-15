@@ -71,6 +71,11 @@ u8 Bus::read(u16 addr) {
   } else if (cart_) {
     u8 v;
     if (cart_->mapper().cpu_read(addr, v)) value = v;
+    for (const Console::ReadPatch& p : read_patches_)  // (empty unless cheats are on)
+      if (p.address == addr && (p.compare < 0 || p.compare == value)) {
+        value = p.value;
+        break;
+      }
   }
   open_bus_ = value;
   return value;

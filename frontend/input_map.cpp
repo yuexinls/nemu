@@ -12,45 +12,99 @@ namespace emu::frontend {
 
 namespace {
 
-Role key_role(Key k) {
-  switch (k) {
-    case Key::Up: case Key::W: return Role::Up;
-    case Key::Down: case Key::S: return Role::Down;
-    case Key::Left: case Key::A: return Role::Left;
-    case Key::Right: case Key::D: return Role::Right;
-    case Key::X: return Role::A;
-    case Key::Z: return Role::B;
-    case Key::V: return Role::X;
-    case Key::C: return Role::Y;
-    case Key::Q: return Role::L;
-    case Key::E: return Role::R;
-    case Key::Return: return Role::Start;
-    case Key::RShift: return Role::Select;
-    default: return Role::None;
-  }
-}
+constexpr std::array<const char*, static_cast<size_t>(Role::Count_)> kRoleIds = {
+    "None", "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "L2", "R2", "L3", "R3",
+    "Start", "Select", "StickX", "StickY", "Stick2X", "Stick2Y"};
+constexpr std::array<const char*, static_cast<size_t>(Role::Count_)> kRoleLabels = {
+    "None", "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "L2", "R2", "L3", "R3",
+    "Start", "Select", "Stick X", "Stick Y", "Right stick X", "Right stick Y"};
 
-Role pad_role(PadButton b) {
-  switch (b) {
-    case PadButton::DpadUp: return Role::Up;
-    case PadButton::DpadDown: return Role::Down;
-    case PadButton::DpadLeft: return Role::Left;
-    case PadButton::DpadRight: return Role::Right;
-    case PadButton::South: return Role::B;
-    case PadButton::East: return Role::A;
-    case PadButton::West: return Role::Y;
-    case PadButton::North: return Role::X;
-    case PadButton::LeftShoulder: return Role::L;
-    case PadButton::RightShoulder: return Role::R;
-    case PadButton::LeftStick: return Role::L3;
-    case PadButton::RightStick: return Role::R3;
-    case PadButton::Back: return Role::Select;
-    case PadButton::Start: return Role::Start;
-    default: return Role::None;
-  }
+std::vector<std::string> split(const std::string& s, char sep) {
+  std::vector<std::string> out;
+  size_t start = 0;
+  for (size_t i = 0; i <= s.size(); ++i)
+    if (i == s.size() || s[i] == sep) {
+      out.push_back(s.substr(start, i - start));
+      start = i + 1;
+    }
+  return out;
 }
 
 }  // namespace
+
+const char* role_id(Role r) {
+  const auto i = static_cast<size_t>(r);
+  return i < kRoleIds.size() ? kRoleIds[i] : kRoleIds[0];
+}
+
+const char* role_label(Role r) {
+  const auto i = static_cast<size_t>(r);
+  return i < kRoleLabels.size() ? kRoleLabels[i] : kRoleLabels[0];
+}
+
+Role role_from_id(const std::string& id) {
+  for (size_t i = 1; i < kRoleIds.size(); ++i)
+    if (id == kRoleIds[i]) return static_cast<Role>(i);
+  return Role::None;
+}
+
+Bindings Bindings::defaults() {
+  Bindings b;
+  auto set = [&](Role r, std::vector<Key> keys, std::vector<PadButton> buttons) {
+    b.keys[static_cast<size_t>(r)] = std::move(keys);
+    b.buttons[static_cast<size_t>(r)] = std::move(buttons);
+  };
+  set(Role::Up, {Key::Up, Key::W}, {PadButton::DpadUp});
+  set(Role::Down, {Key::Down, Key::S}, {PadButton::DpadDown});
+  set(Role::Left, {Key::Left, Key::A}, {PadButton::DpadLeft});
+  set(Role::Right, {Key::Right, Key::D}, {PadButton::DpadRight});
+  set(Role::A, {Key::X}, {PadButton::East});
+  set(Role::B, {Key::Z}, {PadButton::South});
+  set(Role::X, {Key::V}, {PadButton::North});
+  set(Role::Y, {Key::C}, {PadButton::West});
+  set(Role::L, {Key::Q}, {PadButton::LeftShoulder});
+  set(Role::R, {Key::E}, {PadButton::RightShoulder});
+  set(Role::L3, {}, {PadButton::LeftStick});
+  set(Role::R3, {}, {PadButton::RightStick});
+  set(Role::Start, {Key::Return}, {PadButton::Start});
+  set(Role::Select, {Key::RShift}, {PadButton::Back});
+  return b;
+}
+
+std::string Bindings::to_text() const {
+  std::string out;
+  for (size_t r = 1; r < kRoles; ++r) {
+    if (!is_button_role(static_cast<Role>(r))) continue;
+    if (!out.empty()) out += ';';
+    out += role_id(static_cast<Role>(r));
+    out += '=';
+    for (size_t i = 0; i < keys[r].size(); ++i) out += (i ? "," : "") + std::string(key_id(keys[r][i]));
+    out += '|';
+    for (size_t i = 0; i < buttons[r].size(); ++i) out += (i ? "," : "") + std::string(pad_button_id(buttons[r][i]));
+  }
+  return out;
+}
+
+Bindings Bindings::from_text(const std::string& text) {
+  Bindings b = defaults();
+  for (const std::string& entry : split(text, ';')) {
+    const size_t eq = entry.find('=');
+    if (eq == std::string::npos) continue;
+    const Role role = role_from_id(entry.substr(0, eq));
+    if (!is_button_role(role)) continue;
+    const std::string rest = entry.substr(eq + 1);
+    const size_t bar = rest.find('|');
+    const auto r = static_cast<size_t>(role);
+    b.keys[r].clear();
+    b.buttons[r].clear();
+    for (const std::string& id : split(rest.substr(0, bar), ','))
+      if (const Key k = key_from_id(id); k != Key::Unknown) b.keys[r].push_back(k);
+    if (bar != std::string::npos)
+      for (const std::string& id : split(rest.substr(bar + 1), ','))
+        if (const PadButton p = pad_button_from_id(id); p != PadButton::Unknown) b.buttons[r].push_back(p);
+  }
+  return b;
+}
 
 void InputMapper::key(Key k, bool down) { keys_[static_cast<size_t>(k)] = down; }
 
@@ -78,13 +132,14 @@ void InputMapper::clear_all() {
 
 bool InputMapper::raw(int port, Role r) const {
   if (r == Role::None || is_axis(r)) return false;
+  const auto role = static_cast<size_t>(r);
   if (port == 0)
-    for (size_t k = 0; k < keys_.size(); ++k)
-      if (keys_[k] && key_role(static_cast<Key>(k)) == r) return true;
+    for (Key k : bindings_.keys[role])
+      if (keys_[static_cast<size_t>(k)]) return true;
   if (port < 0 || port >= kMaxPads) return false;
   const auto& p = pads_[static_cast<size_t>(port)];
-  for (size_t b = 0; b < p.size(); ++b)
-    if (p[b] && pad_role(static_cast<PadButton>(b)) == r) return true;
+  for (PadButton b : bindings_.buttons[role])
+    if (p[static_cast<size_t>(b)]) return true;
   const auto& ax = axes_[static_cast<size_t>(port)];
   if (r == Role::L2) return ax[static_cast<size_t>(PadAxis::TriggerLeft)] > kTriggerThreshold;
   if (r == Role::R2) return ax[static_cast<size_t>(PadAxis::TriggerRight)] > kTriggerThreshold;

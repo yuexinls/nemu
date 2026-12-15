@@ -43,6 +43,7 @@ void EmulatorView::setBackend(Backend* backend) {
   if (backend_) {
     connect(backend_, &Backend::frameReady, this, &EmulatorView::onFrame);
     connect(backend_, &Backend::renderWanted, this, [this] { update(); });
+    connect(backend_, &Backend::gameChanged, this, &EmulatorView::relayout);  // another system's pixel shape
     if (window()) backend_->attachWindow(window());
   }
   emit backendChanged();
@@ -54,6 +55,20 @@ void EmulatorView::setIntegerScale(bool on) {
   integer_scale_ = on;
   emit integerScaleChanged();
   relayout();
+}
+
+void EmulatorView::setTvShape(bool on) {
+  if (on == tv_shape_) return;
+  tv_shape_ = on;
+  emit tvShapeChanged();
+  relayout();
+}
+
+void EmulatorView::setSmoothPixels(bool on) {
+  if (on == smooth_) return;
+  smooth_ = on;
+  emit smoothPixelsChanged();
+  update();
 }
 
 void EmulatorView::onFrame() {
@@ -69,7 +84,8 @@ void EmulatorView::onFrame() {
 
 void EmulatorView::relayout() {
   const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-  const QRectF r = picture_rect(size(), display_, dpr, integer_scale_);
+  const qreal par = tv_shape_ && backend_ ? backend_->pixelAspect() : 1.0;
+  const QRectF r = picture_rect(size(), display_, dpr, integer_scale_, par);
   if (r != picture_rect_) {
     picture_rect_ = r;
     emit pictureRectChanged();
@@ -99,7 +115,6 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     node = new FrameNode;
     node->image = window()->createImageNode();
     node->image->setOwnsTexture(false);
-    node->image->setFiltering(QSGTexture::Nearest);
     node->appendChildNode(node->image);
     uploaded_serial_ = 0;
   }
@@ -113,11 +128,13 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
     std::unique_ptr<QSGTexture> texture(window()->createTextureFromImage(img));
     if (!texture) return node;
-    texture->setFiltering(QSGTexture::Nearest);
     node->image->setTexture(texture.get());
     node->texture = std::move(texture);  // the old one goes only now
     uploaded_serial_ = f->serial;
   }
+  const QSGTexture::Filtering filter = smooth_ ? QSGTexture::Linear : QSGTexture::Nearest;
+  node->image->setFiltering(filter);
+  node->texture->setFiltering(filter);
   // Always changed: with display sync the window refreshes every vsync, and a
   // scene with nothing changed might not be presented (no frameSwapped, no tick).
   node->image->markDirty(QSGNode::DirtyMaterial);
@@ -127,14 +144,14 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
 }
 
 void EmulatorView::keyPressEvent(QKeyEvent* e) {
-  const Key k = key_from_qt(e->key(), e->nativeScanCode(), e->nativeVirtualKey());
+  const Key k = key_from_qt(e->key(), e->nativeScanCode(), e->nativeVirtualKey(), e->modifiers());
   if (k == Key::Unknown || !backend_) return QQuickItem::keyPressEvent(e);
   if (!e->isAutoRepeat()) backend_->key(k, true);
   e->accept();
 }
 
 void EmulatorView::keyReleaseEvent(QKeyEvent* e) {
-  const Key k = key_from_qt(e->key(), e->nativeScanCode(), e->nativeVirtualKey());
+  const Key k = key_from_qt(e->key(), e->nativeScanCode(), e->nativeVirtualKey(), e->modifiers());
   if (k == Key::Unknown || !backend_) return QQuickItem::keyReleaseEvent(e);
   if (!e->isAutoRepeat()) backend_->key(k, false);
   e->accept();

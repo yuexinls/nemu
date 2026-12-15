@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 #include <atomic>
 #include <deque>
@@ -33,6 +34,7 @@ namespace emu::frontend {
 
 class SdlGamepads;
 class Library;
+class Achievements;
 
 // The Qt shell's link to the emulator: a threaded Session, the input mapper,
 // and SDL's gamepads, polled on a timer. QML sees properties and commands;
@@ -52,6 +54,14 @@ class Backend : public QObject {
   Q_PROPERTY(double fps READ fps NOTIFY fpsChanged)
   Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY gameChanged)
   Q_PROPERTY(QString gameHash READ gameHash NOTIFY gameChanged)
+  Q_PROPERTY(double pixelAspect READ pixelAspect NOTIFY gameChanged)
+  Q_PROPERTY(QString gamePath READ gamePath NOTIFY gameChanged)
+  Q_PROPERTY(int activeCheats READ activeCheats NOTIFY cheatsApplied)
+  Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+  // Remapping. bindingsRevision changes with every change of the table (for QML bindings).
+  Q_PROPERTY(int bindingsRevision READ bindingsRevision NOTIFY bindingsChanged)
+  Q_PROPERTY(int captureRole READ captureRole NOTIFY captureChanged)   // -1: not capturing
+  Q_PROPERTY(bool capturePad READ capturePad NOTIFY captureChanged)
 
  public:
   struct Options {
@@ -91,21 +101,55 @@ class Backend : public QObject {
   double fps() const { return fps_; }
   bool audioAvailable() const { return session_.audio_available(); }
   QString gameHash() const { return game_hash_; }
+  QString gamePath() const { return QString::fromStdString(session_.game_path()); }
+  int activeCheats() const { return active_cheats_; }
+  double pixelAspect() const;  // the running console's TV pixel shape; 1 without a game
+  int volume() const { return session_.volume(); }
+  void setVolume(int percent);
   // Optional: play time, snapshots and opened games go to this library.
   void setLibrary(Library* library);
+  // Optional: RetroAchievements for the games played. Set before the first game.
+  void setAchievements(Achievements* achievements);
   qint64 playedMs() const { return played_ms_; }  // in the current session
 
   Q_INVOKABLE bool openUrl(const QUrl& url);
   Q_INVOKABLE bool openFile(const QString& path);
   // Back to the library: play time and a snapshot recorded, saves written.
   Q_INVOKABLE void closeGame();
-  Q_INVOKABLE void reset() { session_.reset(); }
+  Q_INVOKABLE void restartGame();  // loads the game again (mods take effect)
+
+  // Cheats: "" if the running console understands `code`, else why not.
+  Q_INVOKABLE QString checkCheat(const QString& code) const;
+  // The running game's enabled cheats from the library, applied now.
+  Q_INVOKABLE void applyCheats();
+  Q_INVOKABLE void reset();
   Q_INVOKABLE void saveState() { session_.save_state(slot_); }
-  Q_INVOKABLE void loadState() { session_.load_state(slot_); }
+  Q_INVOKABLE void loadState();
   Q_INVOKABLE void screenshot() { session_.screenshot(); }
   // The window lost the focus (or got it back): no key stays held, and pads
   // are ignored while another program is in front.
   Q_INVOKABLE void setWindowActive(bool active);
+
+  // ---- remapping ----
+  int bindingsRevision() const { return bindings_revision_; }
+  int captureRole() const { return capture_role_; }
+  bool capturePad() const { return capture_pad_; }
+  // The button roles a binding table has, as [{role: int, label: "Up"}...].
+  Q_INVOKABLE QVariantList bindableRoles() const;
+  Q_INVOKABLE QString keysText(int role) const;     // "Up, W"; "" if none
+  Q_INVOKABLE QString buttonsText(int role) const;  // "D-pad Up"
+  Q_INVOKABLE QString bindingsText() const;         // Bindings::to_text(), for the settings file
+  Q_INVOKABLE void setBindingsText(const QString& text);
+  Q_INVOKABLE void resetBindings();
+  Q_INVOKABLE void clearBinding(int role, bool pad);
+  // The next key pressed (pad: gamepad button) is added to the role, and taken
+  // from any other role. Esc cancels. Nemu's own keys (F5, P...) are refused.
+  Q_INVOKABLE void startCapture(int role, bool pad);
+  Q_INVOKABLE void cancelCapture();
+  void setBindings(const Bindings& b);
+  // A gamepad event (from SdlGamepads, or a test).
+  void padEvent(const Event& e);
+  const Bindings& bindings() const { return input_.bindings(); }
 
   // From the EmulatorView, which has the keyboard focus.
   void key(Key k, bool down);
@@ -132,16 +176,23 @@ class Backend : public QObject {
   void gameChanged();
   void pausedChanged();
   void mutedChanged();
+  void volumeChanged();
   void fastForwardChanged();
   void slotChanged();
   void fpsChanged();
   void frameReady();
   void renderWanted();  // display sync: keep the window refreshing
+  void bindingsChanged();
+  void cheatsApplied();
+  void captureChanged();
   void message(const QString& text);  // status: "State saved (slot 1)"
   void error(const QString& text);    // needs the user's attention: "Cannot load ..."
 
  private:
   void poll();
+  bool eventFilter(QObject* watched, QEvent* event) override;
+  void endCapture();
+  void bindCaptured(Key k, PadButton b);
   void pullFrame();
   void onFrameSwapped();  // the render thread
   void swapped(u64 now_ns);
@@ -164,14 +215,22 @@ class Backend : public QObject {
   u64 fps_serial_ = 0;
   qint64 fps_since_ms_ = 0;
 
+  // Remapping (GUI thread).
+  int bindings_revision_ = 0;
+  int capture_role_ = -1;
+  bool capture_pad_ = false;
+
   // Play tracking (GUI thread).
   QPointer<Library> library_;
+  QPointer<Achievements> achievements_;
+  qint64 last_idle_ms_ = 0;
   qint64 snapshot_after_ms_, snapshot_on_close_ms_;
   QString game_hash_;
   qint64 session_id_ = 0;
   qint64 played_ms_ = 0, written_ms_ = 0;
   qint64 last_poll_ms_ = 0;
   bool snapshot_taken_ = false;
+  int active_cheats_ = 0;
 
   // Display sync. Written on the GUI thread, read on the render thread:
   QPointer<QQuickWindow> window_;

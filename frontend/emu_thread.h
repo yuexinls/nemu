@@ -68,6 +68,9 @@ class EmulationThread {
   void tick(int steps = 1);  // at most 2 steps are kept waiting
   // Called on the worker after each new frame is ready for take_frame(). Set before start().
   void set_frame_ready(std::function<void()> fn) { frame_ready_ = std::move(fn); }
+  // Called on the worker after every emulated frame (each one of a fast-forward
+  // step too), before the step's own hook. Set before start().
+  void set_each_frame(std::function<void(Console&)> fn) { each_frame_ = std::move(fn); }
   void set_frames_per_step(int n) { frames_per_step_ = n < 1 ? 1 : n; }
 
   // Runs `fn` on the worker between steps and returns when it is done. Inline
@@ -89,6 +92,7 @@ class EmulationThread {
 
   Console& console_;
   AfterStep after_step_;
+  std::function<void(Console&)> each_frame_;
   int ports_;  // a core's port layout does not change once it exists
 
   std::mutex input_mutex_;

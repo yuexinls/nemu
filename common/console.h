@@ -23,6 +23,9 @@ struct SystemInfo {
   std::string id;                       // stable, lowercase: "nes"; used in file names and save states
   std::string name;                     // for people: "Nintendo Entertainment System"
   std::vector<std::string> extensions;  // lowercase, without the dot: {"nes"}
+  // The shape of one pixel of the display size on the TVs of the time
+  // (width / height): NES 8:7. Frontends may offer it as "TV shape"; 1 = square.
+  double pixel_aspect = 1.0;
 };
 
 // ---- video -----------------------------------------------------------------
@@ -145,6 +148,20 @@ class Console {
   virtual bool load_state(const std::vector<u8>& in) = 0;
 
   virtual std::vector<MemoryRegion> memory_regions() { return {}; }
+
+  // Cheats that change what the CPU reads (the Game Genie's kind): each read of
+  // `address` returns `value` instead (with compare >= 0, only while the byte
+  // really there equals compare). Replaces the previous set. Returns false if
+  // the console has no such hook (an empty set always succeeds). Not saved in
+  // states. Cheats that write RAM need nothing from the core: the frontend
+  // writes them through memory_regions().
+  struct ReadPatch {
+    u32 address = 0;
+    u8 value = 0;
+    int compare = -1;
+    bool operator==(const ReadPatch&) const = default;
+  };
+  virtual bool set_read_patches(const std::vector<ReadPatch>& patches) { return patches.empty(); }
 
   virtual std::vector<OptionDesc> options() const { return {}; }
   virtual bool set_option(const std::string& id, int choice) {

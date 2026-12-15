@@ -91,6 +91,13 @@ QVariant GameListModel::data(const QModelIndex& index, int role) const {
       url.setQuery("v=" + QString::number(g.snapshot_time));  // a new snapshot is a new URL
       return url.toString();
     }
+    case BoxartRole: {
+      if (g.boxart.isEmpty()) return QString();
+      QUrl url = QUrl::fromLocalFile(g.boxart);
+      url.setQuery("v=" + QString::number(g.boxart_time));
+      return url.toString();
+    }
+    case DbNameRole: return g.db_name;
     default: return {};
   }
 }
@@ -100,7 +107,7 @@ QHash<int, QByteArray> GameListModel::roleNames() const {
           {SystemRole, "system"},       {SystemNameRole, "systemName"}, {PathRole, "path"},
           {SecondsRole, "seconds"},     {PlayedTextRole, "playedText"}, {LastPlayedRole, "lastPlayed"},
           {LastPlayedTextRole, "lastPlayedText"}, {FavoriteRole, "favorite"}, {HiddenRole, "hidden"},
-          {SnapshotRole, "snapshot"}};
+          {SnapshotRole, "snapshot"},  {BoxartRole, "boxart"},          {DbNameRole, "dbName"}};
 }
 
 QVariantMap GameListModel::get(int row) const {

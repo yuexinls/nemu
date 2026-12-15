@@ -42,8 +42,19 @@ in `saves\<system>\`, `states\<system>\` and `screenshots\<system>\`. The
 first time a game is played, its old `.sav` and state files from beside the ROM
 are copied in (the originals are left alone). `--data-dir DIR` uses another folder.
 
+With "Download game names and box art" on (Settings > Library), Nemu
+recognizes your games with libretro's game database and shows their box art.
+In a game, Emulation > Cheats... takes Game Genie codes (SXIOPO) or RAM codes
+(0075:09), Emulation > Mods... (or right-click in the library) applies IPS/BPS
+patches in order, and Emulation > Achievements... lists RetroAchievements once
+you sign in under Settings > Achievements (softcore; achievements are off while
+mods are on).
+
 The keys are those of the table below, except that Esc only leaves fullscreen
-and Ctrl+Q quits. On Windows the build copies Qt's DLLs, plugins and QML modules
+and Ctrl+Q quits. File > Settings... (Ctrl+,) changes the picture (whole-pixel
+scaling, the NES's 8:7 TV pixel shape, smooth pixels), the volume, and the
+controls: click a cell, press a key or gamepad button. All settings are kept
+in `settings.ini` in the data folder. On Windows the build copies Qt's DLLs, plugins and QML modules
 beside `nemu-qt.exe` (windeployqt), so it starts from Explorer. Options:
 `--fullscreen`, `--stretch`, `--mute`, `--set ID=N`, `--no-pace`, `--data-dir DIR`,
 `--help`. Add `-DNEMU_BUILD_FRONTEND=ON` to build the SDL program below as well.
@@ -77,7 +88,7 @@ just leave `NEMU_BUILD_FRONTEND` off.
 | Mute | M | |
 | Save / load state | F5 / F8 (slot 1-4: keys 1-4) | |
 | Fast-forward | hold Tab | |
-| Fullscreen / screenshot | F11 / F12 | |
+| Fullscreen / screenshot (.png) | F11 / F12 | |
 | Quit | Esc | |
 
 Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--mute`, `--data-dir DIR`,

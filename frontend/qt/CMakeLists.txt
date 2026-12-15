@@ -8,8 +8,34 @@
 # top-level CMakeLists.txt with -DNEMU_BUILD_QT=ON; needs Qt 6.4 or newer and SDL2
 # (sound and gamepads), which the top level has already found as nemu_sdl_io.
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network)
 qt_standard_project_setup()
+
+# rcheevos (RetroAchievements' client library, MIT), pinned to a release. Set
+# NEMU_RCHEEVOS_DIR to a local copy of that release to build without downloading.
+enable_language(C)
+set(NEMU_RCHEEVOS_DIR "" CACHE PATH "A local rcheevos v12.5.0 source tree (empty: download it)")
+if(NEMU_RCHEEVOS_DIR)
+  set(rcheevos_SOURCE_DIR ${NEMU_RCHEEVOS_DIR})
+else()
+  include(FetchContent)
+  FetchContent_Declare(rcheevos
+    GIT_REPOSITORY https://github.com/RetroAchievements/rcheevos.git
+    GIT_TAG v12.5.0
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(rcheevos)  # (no CMakeLists.txt of its own: this only downloads)
+endif()
+file(GLOB NEMU_RCHEEVOS_SOURCES
+  ${rcheevos_SOURCE_DIR}/src/*.c ${rcheevos_SOURCE_DIR}/src/rapi/*.c
+  ${rcheevos_SOURCE_DIR}/src/rcheevos/*.c ${rcheevos_SOURCE_DIR}/src/rhash/*.c)
+list(FILTER NEMU_RCHEEVOS_SOURCES EXCLUDE REGEX "rc_libretro\\.c$")  # (for libretro frontends)
+add_library(rcheevos STATIC ${NEMU_RCHEEVOS_SOURCES})
+target_include_directories(rcheevos PUBLIC ${rcheevos_SOURCE_DIR}/include PRIVATE ${rcheevos_SOURCE_DIR}/src)
+target_compile_definitions(rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH)
+if(MSVC)
+  target_compile_definitions(rcheevos PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+set_target_properties(rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The QML module "Nemu" (Main.qml, Backend, EmulatorView) as a static library,
 # shared by the program and its test.
@@ -20,11 +46,12 @@ qt_add_qml_module(nemu_qt_ui
   RESOURCE_PREFIX /qt/qml
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nemu
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
-  QML_FILES Main.qml LibraryPage.qml
+  QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
-          library.h library.cpp game_list_model.h game_list_model.cpp settings.h)
+          library.h library.cpp game_list_model.h game_list_model.cpp settings.h
+          metadata.h metadata.cpp achievements.h achievements.cpp)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql)
+target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network rcheevos)
 
 qt_add_executable(nemu_qt main.cpp)
 set_target_properties(nemu_qt PROPERTIES OUTPUT_NAME nemu-qt WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
@@ -49,6 +76,16 @@ if(TARGET Qt6::Test)
   add_test(NAME library_test COMMAND library_test)
   if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
     set_tests_properties(library_test PROPERTIES
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+  endif()
+
+  qt_add_executable(achievements_test tests/achievements_test.cpp)
+  target_link_libraries(achievements_test PRIVATE nemu_qt_ui Qt6::Test)
+  set_target_properties(achievements_test PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
+  add_test(NAME achievements_test COMMAND achievements_test ${PROJECT_SOURCE_DIR}/nes/tests/roms/nestest.nes)
+  if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+    set_tests_properties(achievements_test PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
   endif()
 

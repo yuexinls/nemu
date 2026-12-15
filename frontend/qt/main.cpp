@@ -18,9 +18,11 @@
 #include "common/core_registry.h"
 #include "frontend/cores.h"
 #include "frontend/paths.h"
+#include "frontend/qt/achievements.h"
 #include "frontend/qt/backend.h"
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
+#include "frontend/qt/metadata.h"
 #include "frontend/qt/settings.h"
 #include "frontend/sdl/sdl_audio.h"
 #include "frontend/sdl/sdl_gamepads.h"
@@ -78,13 +80,26 @@ int main(int argc, char** argv) {
   register_cores(registry);
   SdlAudio audio;
   SdlGamepads pads;
+  Achievements achievements;  // (before the backend: its emulation thread uses it until the end)
   Backend backend(audio, registry, options, &pads);
+  backend.setAchievements(&achievements);
+  QObject::connect(&achievements, &Achievements::tokenChanged, [&] {  // the token, never the password
+    settings.setValue("achievements/user", achievements.loginName());
+    settings.setValue("achievements/token", achievements.token());
+    settings.sync();
+  });
+  achievements.loginWithToken(settings.value("achievements/user").toString(), settings.value("achievements/token").toString());
   backend.setSlot(settings.intValue("states/slot", 1));  // (before QML: no "Slot N" message)
+  backend.setVolume(settings.intValue("audio/volume", 100));
+  const QString bindings = settings.value("input/bindings").toString();
+  if (!bindings.isEmpty()) backend.setBindingsText(bindings);
 
   Library library(registry, data_dir);
   QString library_error;
   const bool library_ok = library.open(&library_error);
   GameListModel games(library_ok ? &library : nullptr);
+  Metadata metadata(library_ok ? &library : nullptr, data_dir);
+  metadata.setEnabled(settings.boolValue("library/downloadArt", true));
   if (library_ok) {
     backend.setLibrary(&library);
     library.rescan();  // games added or removed while Nemu was closed
@@ -96,6 +111,8 @@ int main(int argc, char** argv) {
                                {"library", QVariant::fromValue(library_ok ? &library : nullptr)},
                                {"games", QVariant::fromValue(library_ok ? &games : nullptr)},
                                {"settings", QVariant::fromValue(&settings)},
+                               {"metadata", QVariant::fromValue(library_ok ? &metadata : nullptr)},
+                               {"achievements", QVariant::fromValue(&achievements)},
                                {"libraryError", library_error},
                                {"startFullscreen", parser.isSet(fullscreen)},
                                {"integerScale", !parser.isSet(stretch)}});

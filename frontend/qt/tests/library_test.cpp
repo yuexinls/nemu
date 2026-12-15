@@ -19,6 +19,11 @@
 #include "frontend/cores.h"
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
+#include "frontend/qt/metadata.h"
+#include <QImage>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QUrl>
 
 using namespace emu::frontend;
 using emu::CoreRegistry;
@@ -210,6 +215,121 @@ int main(int argc, char** argv) {
     lib.addFolder(games);
     lib.waitForScan();
     CHECK(model.data(model.index(find(model, "Mario")), GameListModel::SecondsRole).toLongLong() == 725);
+  }
+
+  {  // Names and box art from libretro (servers replaced by local folders).
+    CHECK(Metadata::thumbnailName("Tom & Jerry: A/B? <x> \"y\" `z` *|\\") == "Tom _ Jerry_ A_B_ _x_ _y_ _z_ ___");
+    CHECK(Metadata::libretroSystem("nes") == "Nintendo - Nintendo Entertainment System");
+    CHECK(Metadata::libretroSystem("test").isEmpty());
+    const QByteArray zelda2 = nes_rom('L'), mario2 = nes_rom('S'), tom = nes_rom('T'), none = nes_rom('N');
+    const QString sys = "Nintendo - Nintendo Entertainment System";
+    const QString server = tmp.filePath("server");
+    QByteArray dat = "clrmamepro (\n\tname \"" + sys.toUtf8() + "\"\n)\n\n";
+    auto entry = [&](const QString& name, const QByteArray& rom) {
+      dat += "game (\n\tname \"" + name.toUtf8() + "\"\n\trom ( name \"" + name.toUtf8() + ".unh\" size 16384 crc 00000000 md5 0 sha1 " +
+             sha1_after_header(rom).toUpper().toLatin1() + " )\n)\n";
+    };
+    entry("Legend of Zelda, The (USA)", zelda2);
+    entry("Tom & Jerry (USA)", tom);
+    entry("Nothing Anywhere (Japan)", none);
+    CHECK(write(server + "/db/" + sys + ".dat", dat));
+    const auto parsed = Metadata::parseDat(dat);
+    CHECK(parsed.size() == 3 && parsed.value(sha1_after_header(zelda2)) == "Legend of Zelda, The (USA)");
+    QImage art(36, 51, QImage::Format_RGB32);
+    art.fill(Qt::red);
+    QDir().mkpath(server + "/thumbs/" + sys + "/Named_Boxarts");
+    QDir().mkpath(server + "/gh/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts");
+    CHECK(art.save(server + "/thumbs/" + sys + "/Named_Boxarts/Legend of Zelda, The (USA).png"));
+    CHECK(art.save(server + "/thumbs/" + sys + "/Named_Boxarts/Tom _ Jerry (USA).png"));
+    CHECK(art.save(server + "/gh/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mario Bros (World).png"));
+    CHECK(write(server + "/thumbs/" + sys + "/Named_Boxarts/Broken.png", "not a png"));
+    Metadata::Sources sources;
+    sources.database = QUrl::fromLocalFile(server + "/db").toString() + "/";
+    sources.thumbnails = QUrl::fromLocalFile(server + "/thumbs").toString() + "/";
+    sources.thumbnails_fallback = QUrl::fromLocalFile(server + "/gh").toString() + "/";
+
+    const QString data2 = tmp.filePath("data2"), dir2 = tmp.filePath("games2");
+    CHECK(write(dir2 + "/zelda.nes", zelda2));                // named by the database
+    CHECK(write(dir2 + "/Mario Bros (World).nes", mario2));   // unknown to it: by file name, on the fallback
+    CHECK(write(dir2 + "/tom.nes", tom));                     // '&' in its name
+    CHECK(write(dir2 + "/x.nes", none));                      // no art anywhere
+    CHECK(write(dir2 + "/Broken.nes", nes_rom('B')));         // "art" that is not a picture
+    {
+      Library lib(registry, data2);
+      CHECK(lib.open());
+      GameListModel model(&lib);
+      Metadata meta(&lib, data2, sources);
+      lib.addFolder(dir2);
+      lib.waitForScan();
+      CHECK(meta.waitIdle());
+      CHECK(QFile::exists(data2 + "/databases/" + sys + ".dat"));  // cached
+      const int z = find(model, "The Legend of Zelda");
+      CHECK(z >= 0);
+      CHECK(model.data(model.index(z), GameListModel::DbNameRole).toString() == "Legend of Zelda, The (USA)");
+      CHECK(model.data(model.index(z), GameListModel::TagsRole).toStringList() == QStringList{"USA"});
+      CHECK(model.data(model.index(z), GameListModel::BoxartRole).toString().contains(sha1_after_header(zelda2)));
+      CHECK(QImage(lib.boxartPath(sha1_after_header(zelda2))).size() == QSize(36, 51));
+      CHECK(find(model, "Tom & Jerry") >= 0 && QFile::exists(lib.boxartPath(sha1_after_header(tom))));
+      const int m = find(model, "Mario Bros");
+      CHECK(m >= 0 && model.data(model.index(m), GameListModel::DbNameRole).toString().isEmpty());
+      CHECK(QFile::exists(lib.boxartPath(sha1_after_header(mario2))));  // from the fallback
+      LibraryGame g;
+      CHECK(lib.game(sha1_after_header(none), &g) && g.boxart_state == 2 && g.boxart.isEmpty());  // none: noted
+      CHECK(find(model, "Nothing Anywhere") >= 0);
+      CHECK(lib.game(sha1_after_header(nes_rom('B')), &g) && g.boxart_state == 2);  // not a picture: none
+      CHECK(!QFile::exists(lib.boxartPath(sha1_after_header(nes_rom('B')))));
+      // Nothing is asked for again at once.
+      CHECK(QFile::remove(server + "/thumbs/" + sys + "/Named_Boxarts/Legend of Zelda, The (USA).png"));
+      meta.refresh();
+      CHECK(meta.waitIdle());
+      CHECK(QFile::exists(lib.boxartPath(sha1_after_header(zelda2))));
+    }
+    {  // A new start: the database comes from the cache (the server is gone); turned off: nothing.
+      CHECK(QDir(server + "/db").removeRecursively());
+      CHECK(write(dir2 + "/More (USA).nes", nes_rom('O')));
+      CHECK(art.save(server + "/thumbs/" + sys + "/Named_Boxarts/More (USA).png"));
+      Library lib(registry, data2);
+      CHECK(lib.open());
+      GameListModel model(&lib);
+      Metadata meta(&lib, data2, sources);
+      meta.setEnabled(false);
+      lib.rescan();
+      lib.waitForScan();
+      CHECK(meta.waitIdle());
+      CHECK(!QFile::exists(lib.boxartPath(sha1_after_header(nes_rom('O')))));
+      meta.setEnabled(true);
+      CHECK(meta.waitIdle());
+      CHECK(QFile::exists(lib.boxartPath(sha1_after_header(nes_rom('O')))));
+      CHECK(find(model, "The Legend of Zelda") >= 0);  // the name survived (it is stored)
+    }
+  }
+
+  {  // A library made by M12 (schema 1) opens and keeps its games and play time.
+    const QString data3 = tmp.filePath("data3");
+    QDir().mkpath(data3);
+    {
+      QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "v1");
+      db.setDatabaseName(data3 + "/library.sqlite3");
+      CHECK(db.open());
+      QSqlQuery q(db);
+      for (const char* sql :
+           {"CREATE TABLE folders (path TEXT PRIMARY KEY)",
+            "CREATE TABLE files (path TEXT PRIMARY KEY, folder TEXT NOT NULL, size INTEGER, mtime INTEGER, hash TEXT NOT NULL, crc32 INTEGER, system TEXT NOT NULL)",
+            "CREATE TABLE games (hash TEXT PRIMARY KEY, system TEXT NOT NULL, added INTEGER, favorite INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, snapshot_time INTEGER DEFAULT 0)",
+            "CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, started INTEGER NOT NULL, seconds INTEGER NOT NULL DEFAULT 0)",
+            "INSERT INTO files VALUES('/x/Old Game (USA).nes', '', 1, 1, 'abc', 0, 'nes')",
+            "INSERT INTO games VALUES('abc', 'nes', 1, 1, 0, 0)",
+            "INSERT INTO sessions(hash, started, seconds) VALUES('abc', 100, 3600)",
+            "PRAGMA user_version = 1"})
+        CHECK(q.exec(sql));
+      db.close();
+    }
+    QSqlDatabase::removeDatabase("v1");
+    Library lib(registry, data3);
+    CHECK(lib.open());
+    LibraryGame g;
+    CHECK(lib.game("abc", &g) && g.seconds == 3600 && g.favorite && g.title == "Old Game" && g.boxart_state == 0);
+    CHECK(lib.addCheat("abc", "SXIOPO", "lives") > 0 && lib.cheats("abc").size() == 1);
   }
 
   {  // A scan running when the library goes away is cancelled cleanly.

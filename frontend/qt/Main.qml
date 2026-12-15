@@ -22,6 +22,8 @@ ApplicationWindow {
     property Library library: null
     property GameListModel games: null
     property Settings settings: null
+    property Metadata metadata: null
+    property Achievements achievements: null
     property string libraryError: ""
     property bool startFullscreen: false
     property alias integerScale: view.integerScale
@@ -46,6 +48,8 @@ ApplicationWindow {
             width = settings.intValue("window/width", width)
             height = settings.intValue("window/height", height)
             view.integerScale = settings.boolValue("view/integerScale", view.integerScale)
+            view.tvShape = settings.boolValue("view/tvShape", false)
+            view.smoothPixels = settings.boolValue("view/smooth", false)
             if (games) {
                 games.sortKey = settings.intValue("library/sort", 0)
                 games.favoritesOnly = settings.boolValue("library/favoritesOnly", false)
@@ -55,6 +59,10 @@ ApplicationWindow {
         if (startFullscreen) visibility = Window.FullScreen
         else if (settings && settings.boolValue("window/maximized", false)) visibility = Window.Maximized
         if (libraryError !== "") { errorDialog.text = libraryError; errorDialog.open() }
+        // (Not a Connections handler: Connections has an "enabled" of its own.)
+        if (metadata) metadata.enabledChanged.connect(() => {
+            if (settings) settings.setValue("library/downloadArt", metadata.enabled)
+        })
         refocus()
     }
     onClosing: {
@@ -75,6 +83,11 @@ ApplicationWindow {
         toastLabel.text = text
         toastBox.opacity = 1
         toastTimer.restart()
+    }
+    function openMods(hash, title) {
+        modsDialog.hash = hash
+        modsDialog.gameTitle = title
+        modsDialog.open()
     }
     function refocus() {
         if (backend.hasGame || !libraryPage.visible) view.forceActiveFocus()
@@ -135,6 +148,7 @@ ApplicationWindow {
             KeyItem { text: qsTr("&Rescan the library"); enabled: window.library !== null && !window.library.scanning; onTriggered: window.library.rescan() }
             MenuSeparator {}
             KeyItem { text: qsTr("Save &screenshot"); keys: "F12"; enabled: backend.hasGame; onTriggered: backend.screenshot() }
+            KeyItem { text: qsTr("Se&ttings..."); keys: "Ctrl+,"; onTriggered: settingsDialog.open() }
             MenuSeparator {}
             KeyItem { text: qsTr("&Quit"); keys: "Ctrl+Q"; onTriggered: Qt.quit() }
         }
@@ -147,6 +161,10 @@ ApplicationWindow {
             MenuSeparator {}
             KeyItem { text: qsTr("&Save state"); keys: "F5"; enabled: backend.hasGame; onTriggered: backend.saveState() }
             KeyItem { text: qsTr("&Load state"); keys: "F8"; enabled: backend.hasGame; onTriggered: backend.loadState() }
+            MenuSeparator {}
+            KeyItem { text: qsTr("&Cheats..."); enabled: backend.hasGame && window.library !== null; onTriggered: cheatsDialog.open() }
+            KeyItem { text: qsTr("&Mods..."); enabled: backend.hasGame && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
+            KeyItem { text: qsTr("Ac&hievements..."); enabled: window.achievements !== null; onTriggered: achievementsDialog.open() }
             Menu {
                 title: qsTr("State s&lot")
                 CheckItem { text: qsTr("Slot 1"); keys: "1"; on: backend.slot === 1; onChosen: backend.slot = 1 }
@@ -160,6 +178,7 @@ ApplicationWindow {
             onClosed: window.refocus()
             KeyItem { text: qsTr("&Fullscreen"); keys: "F11"; onTriggered: window.toggleFullscreen() }
             CheckItem { text: qsTr("&Integer scaling"); on: view.integerScale; onChosen: view.integerScale = !view.integerScale }
+            CheckItem { text: qsTr("&TV pixel shape"); on: view.tvShape; onChosen: view.tvShape = !view.tvShape }
             CheckItem { text: qsTr("&Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
         }
         Menu {
@@ -172,6 +191,7 @@ ApplicationWindow {
 
     Shortcut { sequence: StandardKey.Open; onActivated: openDialog.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settingsDialog.open() }
     Shortcut { sequence: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onActivated: backend.closeGame() }
     Shortcut { sequence: StandardKey.Find; enabled: libraryPage.visible; onActivated: libraryPage.focusSearch() }
     // The game's keys only while a game runs (in the library, 1-4 or R mean nothing).
@@ -214,9 +234,11 @@ ApplicationWindow {
         sourceComponent: LibraryPage {
             games: window.games
             library: window.library
+            metadata: window.metadata
             onPlay: (path) => window.backend.openFile(path)
             onAddFolderRequested: folderDialog.open()
             onManageFoldersRequested: foldersDialog.open()
+            onModsRequested: (hash, title) => window.openMods(hash, title)
         }
     }
     // The library page's functions, or harmless stand-ins without a library.
@@ -228,10 +250,14 @@ ApplicationWindow {
         function onGameChanged() { window.refocus() }
         function onMutedChanged() { if (window.settings) window.settings.setValue("audio/mute", window.backend.muted) }
         function onSlotChanged() { if (window.settings) window.settings.setValue("states/slot", window.backend.slot) }
+        function onVolumeChanged() { if (window.settings) window.settings.setValue("audio/volume", window.backend.volume) }
+        function onBindingsChanged() { if (window.settings) window.settings.setValue("input/bindings", window.backend.bindingsText()) }
     }
     Connections {
         target: view
         function onIntegerScaleChanged() { if (window.settings) window.settings.setValue("view/integerScale", view.integerScale) }
+        function onTvShapeChanged() { if (window.settings) window.settings.setValue("view/tvShape", view.tvShape) }
+        function onSmoothPixelsChanged() { if (window.settings) window.settings.setValue("view/smooth", view.smoothPixels) }
     }
     Connections {
         target: window.games
@@ -285,6 +311,68 @@ ApplicationWindow {
         nameFilters: backend.nameFilters
         onAccepted: { backend.openUrl(selectedFile); window.refocus() }
         onRejected: window.refocus()
+    }
+
+    SettingsDialog {
+        id: settingsDialog
+        objectName: "settingsDialog"
+        backend: window.backend
+        view: view
+        metadata: window.metadata
+        achievements: window.achievements
+        anchors.centerIn: parent
+        width: Math.min(window.width - 40, 640)
+        height: Math.min(window.height - 40, 600)
+        onClosed: window.refocus()
+    }
+
+    Loader {  // (needs a library)
+        id: cheatsLoader
+        active: window.library !== null
+        sourceComponent: CheatsDialog {
+            objectName: "cheatsDialog"
+            backend: window.backend
+            library: window.library
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            width: Math.min(window.width - 40, 620)
+            height: Math.min(window.height - 40, 520)
+            onClosed: window.refocus()
+        }
+    }
+    readonly property var cheatsDialog: cheatsLoader.item ? cheatsLoader.item : ({ open: function() {} })
+    Loader {
+        id: modsLoader
+        active: window.library !== null
+        sourceComponent: ModsDialog {
+            backend: window.backend
+            library: window.library
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            width: Math.min(window.width - 40, 620)
+            height: Math.min(window.height - 40, 480)
+            onClosed: window.refocus()
+        }
+    }
+    readonly property var modsDialog: modsLoader.item ? modsLoader.item : ({ open: function() {} })
+
+    Loader {
+        id: achievementsLoader
+        active: window.achievements !== null
+        sourceComponent: AchievementsDialog {
+            achievements: window.achievements
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            width: Math.min(window.width - 40, 620)
+            height: Math.min(window.height - 40, 560)
+            onClosed: window.refocus()
+        }
+    }
+    readonly property var achievementsDialog: achievementsLoader.item ? achievementsLoader.item : ({ open: function() {} })
+    Connections {
+        target: window.achievements
+        ignoreUnknownSignals: true
+        function onMessage(text) { window.toast(text) }
     }
 
     FolderDialog {

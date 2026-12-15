@@ -186,5 +186,17 @@ int main(int, char**) {
     FrameCopy f;
     CHECK(t.take_frame(f) && f.serial == 15);
   }
+  {  // the per-frame hook sees every frame, fast-forward included
+    TestConsole c;
+    load(c);
+    EmulationThread t(c);
+    std::atomic<int> frames{0};
+    t.set_each_frame([&](Console&) { ++frames; });
+    t.set_frames_per_step(4);
+    t.start(1'000'000);
+    CHECK(wait_until([&] { return t.steps() >= 3; }, 1000));
+    t.stop();
+    CHECK_EQ(frames.load(), static_cast<int>(t.steps()) * 4);
+  }
   return test_exit_code("emu_thread_test");
 }

@@ -19,14 +19,14 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 3. blargg instr_test-v5, instr_timing, cpu_interrupts_v2 | done: 23/23 (user confirmed on Windows/MSVC) |
 | 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests |
 | 6. Controllers + frontend | done. User-verified on Windows with real games (Super Mario Bros., Ice Climber): video, keyboard, gamepad, F5/F8 + slots, F11, F12 (.bmp), pacing all fine. SDL glue + CMake frontend option now confirmed working |
-| 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
-| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
-| 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
-| 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in); **not yet run on Windows** |
-| 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts); **not yet run on Windows with Qt 6.12** |
+| 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x): mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
+| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) |
+| 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing|
+| 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in) |
+| 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts) |
 | 11 (follow-up) | user-verified on Windows (Qt 6.12, 180 Hz screen): smooth with display sync |
-| 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nemu) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered; **not yet run on Windows** |
-| 13. Integrations (box art download, achievements, mods) (next) | not started |
+| 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nemu) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered |
+| 13. Polish | done in the sandbox: PNG screenshots, settings window (remapping, volume, video), box art + names from libretro, cheats (Game Genie, RAM codes) + mods (IPS/BPS per game), RetroAchievements softcore (rcheevos v12.5.0) |
 | SNES core | after the v2 interface has settled (may run alongside M11-M13) |
 | Later polish: debugger views, config file, PNG screenshots | not started |
 
@@ -41,7 +41,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (165 in ctest with all ROM folders present; 20 without any test ROMs; +1 `sdl_io_test` with either frontend, +2 `qt_shell_test` and `library_test` with the Qt shell: 168 with everything)
+## Tests (167 in ctest with all ROM folders present; 22 without any test ROMs; +1 `sdl_io_test` with either frontend, +3 `qt_shell_test`, `library_test`, `achievements_test` with the Qt shell: 171 with everything)
 - M12 added: `game_title_test` (file names -> titles and tags), host_test's
   data-folder block (saves/states/screenshots per system, import by copy, once,
   a non-ASCII folder end to end), `library_test` (Qt, no window: scan, header
@@ -284,6 +284,65 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   touches the console goes through EmulationThread::call() (runs on the worker
   between frames; inline when no worker). Loading stops the worker, loads, and
   restarts it. Audio is pumped on the worker. This is the model Qt will use.
+- M13 stages 2-4:
+  - Names and box art (frontend/qt/metadata.*): libretro-database's No-Intro DAT
+    per system (raw.githubusercontent.com/libretro/libretro-database/master/
+    metadat/no-intro/<System>.dat, ~3 MB for the NES, cached 90 days in
+    <data>/databases/). Its ".unh" entries carry the SHA-1 of the headerless
+    data = the library's hash, so games are named exactly (games.db_name,
+    schema 2; titles come from db_name when known). Box art from
+    thumbnails.libretro.com/<System>/Named_Boxarts/<name>.png, else the same
+    files at raw.githubusercontent.com/libretro-thumbnails/<System with _>/master/...
+    (thumbnails.libretro.com is blocked in the sandbox; the GitHub copy and the
+    DAT were verified live). Name = db_name else file stem; &*/:`<>?\|" -> _.
+    Saved as <data>/boxart/<hash>.png (boxart_state 1), none found -> state 2,
+    retried after 30 days; network failures are retried at the next start.
+    4 downloads at a time, debounced after library changes; off with the
+    "library/downloadArt" setting. Tests use file:// folders as servers.
+  - Cheats (frontend/cheats.*): Game Genie (6/8 letters, decoded per the
+    nesdev wiki; SXIOPO = $91D9:AD) -> Console::set_read_patches (NES: Bus::read
+    on $4020+, an empty vector costs one check); "AAAA:VV" -> RAM write after
+    every frame when the address is in a mapped region (generic), else a read
+    patch; "AAAA?CC:VV" read patch with compare. Session::set_cheats; a load
+    clears them; the Backend re-applies the library's enabled cheats per game
+    (cheats table, schema 3) at load and on every change.
+  - Mods: IPS/BPS copied to <data>/mods/<hash>/, mods table (enabled,
+    position); Session::set_load_patches applies them in order after the
+    beside-the-game patch; the Mods dialog offers a restart.
+  - RetroAchievements (frontend/qt/achievements.*): rcheevos v12.5.0 via
+    FetchContent (or NEMU_RCHEEVOS_DIR), built as a C library from src/*.c,
+    rapi, rcheevos, rhash (not rc_libretro.c), RC_CLIENT_SUPPORTS_HASH.
+    Softcore only (hardcore off: the server downgrades unknown clients, and
+    approval needs 6+ months public, a privacy policy, a unique user agent
+    "Nemu/x.y.z (OS ver) nes/x.y.z" + rcheevos' clause). Memory: the core's
+    mapped regions, NES RAM mirrored below $2000, unmapped reads 0; background
+    memory reads off, so rc_client finishes loading a game during a frame.
+    doFrame per emulated frame via Session::each_frame (EmulationThread's
+    per-frame hook, fast-forward frames included); server calls from the
+    emulation thread are posted to the GUI thread (QNetworkAccessManager); no
+    HTTP answer -> RETRYABLE_CLIENT_ERROR. Events -> toasts. Login token (not
+    the password) in settings.ini (achievements/user, /token); an expired or
+    invalid token is dropped. Off while mods (or a beside patch) change the
+    game; reset and state loads call rc_client_reset; rc_client_idle each
+    second while paused. achievements_test runs a fake server (rcheevos' JSON
+    forms) against the real NES core: unlock at RAM $10 = 90, reported h=0.
+- M13 stage 1: `png.*` (no dependency: deflate with LZ77 hash chains + fixed
+  Huffman codes, per-row best PNG filter; NES shots ~3-15 KB), verified in
+  png_test by an independent inflate written from RFC 1951 and by QImage.
+  `keys.h` lists every key/pad button once (X-macro ENTRY(enumerator, label);
+  never name the macro parameter X: the key X would be substituted) with ids
+  for the settings file. `Bindings` (input_map.h): per button role, keyboard
+  keys (port 0) and pad buttons (all pads); text "Role=Key,Key|Button;..." that
+  falls back to defaults for missing roles and skips unknown names. Qt
+  translates Qt keys as printed (AZERTY "A" binds as A; Ctrl/Alt/Shift
+  sides by native code per OS), SDL by HID scan code (physical). Backend's
+  capture: a qApp event filter during capture (keys before items and
+  dialogs), pad buttons via padEvent(); Nemu's own keys are refused by a list
+  (with the modal settings dialog open, window Shortcuts do not fire, so they
+  would otherwise be bound and then lost to the shortcut). Session volume
+  scales samples (0-100). SystemInfo::pixel_aspect (NES 8/7) drives the view's
+  TV shape (whole pixels vertically, 8/7 as wide). EmulatorView's property is
+  `smoothPixels` (QQuickItem already has `smooth`).
 - Data folder (M12): `default_data_dir()` (frontend/paths.*): NEMU_DATA_DIR, else
   %APPDATA%\Nemu / ~/Library/Application Support/Nemu / $XDG_DATA_HOME or
   ~/.local/share/Nemu (= Qt's AppDataLocation with no organization name; the Qt
@@ -427,6 +486,11 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   overflow dot, last $2007 read).
 
 ## Known gaps / TODOs
+- M13 leftovers: no leaderboard UI beyond toasts; no rich presence display;
+  achievements' progress indicators are not shown; hardcore needs RA approval;
+  no cheat database (codes are typed); box art only (no title screens/snaps
+  from libretro); the SDL program has none of the M12/M13 Qt features except
+  the data folder, PNG screenshots and cheats-free play.
 - M12 leftovers: no grid view; no box art (M13, libretro-thumbnails by
   No-Intro name, needs a DAT for names); no game database (titles come from
   file names); archives (.zip) are not scanned; the list model is reset on

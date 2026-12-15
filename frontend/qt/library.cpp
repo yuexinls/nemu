@@ -27,7 +27,7 @@ namespace emu::frontend {
 
 namespace {
 
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 3;
 constexpr qint64 kMaxGameBytes = 1024ll * 1024 * 1024;  // nothing a supported system runs is near this
 
 qint64 now_s() { return QDateTime::currentSecsSinceEpoch(); }
@@ -86,6 +86,32 @@ bool Library::open(QString* error) {
     for (const char* sql : schema)
       if (!q.exec(sql)) {
         if (error) *error = "Cannot set up the game library: " + q.lastError().text();
+        db.close();
+        return false;
+      }
+  }
+  if (version < 2) {  // M13: official names and box art
+    const char* v2[] = {"ALTER TABLE games ADD COLUMN db_name TEXT",
+                        "ALTER TABLE games ADD COLUMN boxart_state INTEGER DEFAULT 0",  // 0 unknown, 1 have, 2 none
+                        "ALTER TABLE games ADD COLUMN boxart_time INTEGER DEFAULT 0",   // ms: when it was got or looked for
+                        "PRAGMA user_version = 2"};
+    for (const char* sql : v2)
+      if (!q.exec(sql)) {
+        if (error) *error = "Cannot update the game library: " + q.lastError().text();
+        db.close();
+        return false;
+      }
+  }
+  if (version < 3) {  // M13: cheats and mods per game
+    const char* v3[] = {
+        "CREATE TABLE IF NOT EXISTS cheats (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, "
+        "code TEXT NOT NULL, name TEXT, enabled INTEGER DEFAULT 1)",
+        "CREATE TABLE IF NOT EXISTS mods (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, "
+        "file TEXT NOT NULL, enabled INTEGER DEFAULT 1, position INTEGER DEFAULT 0)",
+        "PRAGMA user_version = 3"};
+    for (const char* sql : v3)
+      if (!q.exec(sql)) {
+        if (error) *error = "Cannot update the game library: " + q.lastError().text();
         db.close();
         return false;
       }
@@ -307,7 +333,8 @@ QVector<LibraryGame> Library::games() const {
   s.exec("SELECT hash, SUM(seconds), MAX(started + seconds) FROM sessions WHERE seconds > 0 GROUP BY hash");
   while (s.next()) played.insert(s.value(0).toString(), {s.value(1).toLongLong(), s.value(2).toLongLong()});
   QSqlQuery q(db);
-  q.exec("SELECT g.hash, g.system, g.added, g.favorite, g.hidden, g.snapshot_time, MIN(f.path) "
+  q.exec("SELECT g.hash, g.system, g.added, g.favorite, g.hidden, g.snapshot_time, MIN(f.path), "
+         "g.db_name, g.boxart_state, g.boxart_time "
          "FROM games g JOIN files f ON f.hash = g.hash GROUP BY g.hash");
   while (q.next()) {
     LibraryGame g;
@@ -320,7 +347,13 @@ QVector<LibraryGame> Library::games() const {
     g.path = q.value(6).toString();
     g.snapshot_time = q.value(5).toLongLong();
     if (g.snapshot_time > 0) g.snapshot = snapshotPath(g.hash);
-    const GameTitle t = clean_title(QFileInfo(g.path).completeBaseName().toStdString());
+    g.db_name = q.value(7).toString();
+    g.boxart_state = q.value(8).toInt();
+    g.boxart_time = q.value(9).toLongLong();
+    if (g.boxart_state == 1) g.boxart = boxartPath(g.hash);
+    // The official name when the game database knows the game; else the file's.
+    const GameTitle t = clean_title(
+        (g.db_name.isEmpty() ? QFileInfo(g.path).completeBaseName() : g.db_name).toStdString());
     g.title = QString::fromStdString(t.title);
     for (const std::string& tag : t.tags) g.tags << QString::fromStdString(tag);
     const auto p = played.find(g.hash);
@@ -403,6 +436,170 @@ void Library::updateSession(qint64 session, qint64 seconds) {
   q.prepare("UPDATE sessions SET seconds = ? WHERE id = ?");
   q.addBindValue(seconds);
   q.addBindValue(session);
+  q.exec();
+  emit gamesChanged();
+}
+
+// ---- cheats and mods -----------------------------------------------------------
+
+QVariantList Library::cheats(const QString& hash) const {
+  QVariantList out;
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("SELECT id, code, name, enabled FROM cheats WHERE hash = ? ORDER BY id");
+  q.addBindValue(hash);
+  q.exec();
+  while (q.next())
+    out << QVariantMap{{"id", q.value(0)}, {"code", q.value(1)}, {"name", q.value(2)}, {"enabled", q.value(3).toBool()}};
+  return out;
+}
+
+qint64 Library::addCheat(const QString& hash, const QString& code, const QString& name) {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("INSERT INTO cheats(hash, code, name, enabled) VALUES(?,?,?,1)");
+  q.addBindValue(hash);
+  q.addBindValue(code.trimmed());
+  q.addBindValue(name.trimmed().isNull() ? QString::fromUtf8("") : name.trimmed());
+  if (!q.exec()) return 0;
+  emit cheatsChanged(hash);
+  return q.lastInsertId().toLongLong();
+}
+
+void Library::setCheatEnabled(qint64 id, bool on) {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("UPDATE cheats SET enabled = ? WHERE id = ?");
+  q.addBindValue(on ? 1 : 0);
+  q.addBindValue(id);
+  q.exec();
+  emitFor("cheats", id, &Library::cheatsChanged);
+}
+
+void Library::removeCheat(qint64 id) {
+  const QString hash = hashOf("cheats", id);
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("DELETE FROM cheats WHERE id = ?");
+  q.addBindValue(id);
+  q.exec();
+  if (!hash.isEmpty()) emit cheatsChanged(hash);
+}
+
+QVariantList Library::mods(const QString& hash) const {
+  QVariantList out;
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("SELECT id, file, enabled FROM mods WHERE hash = ? ORDER BY position, id");
+  q.addBindValue(hash);
+  q.exec();
+  while (q.next())
+    out << QVariantMap{{"id", q.value(0)},
+                       {"file", q.value(1)},
+                       {"name", QFileInfo(q.value(1).toString()).fileName()},
+                       {"enabled", q.value(2).toBool()}};
+  return out;
+}
+
+QStringList Library::enabledModFiles(const QString& hash) const {
+  QStringList out;
+  for (const QVariant& m : mods(hash))
+    if (m.toMap().value("enabled").toBool()) out << m.toMap().value("file").toString();
+  return out;
+}
+
+QString Library::addMod(const QString& hash, const QString& source) {
+  const QFileInfo src(source);
+  const QString suffix = src.suffix().toLower();
+  if (hash.isEmpty() || (suffix != "ips" && suffix != "bps")) return "Mods are IPS or BPS patches (.ips, .bps)";
+  if (!src.isFile()) return "Cannot open " + src.fileName();
+  const QString dir = QDir(data_dir_).filePath("mods/" + hash);
+  QDir().mkpath(dir);
+  QString target = QDir(dir).filePath(src.fileName());
+  for (int n = 2; QFileInfo::exists(target); ++n)  // a second patch of the same name
+    target = QDir(dir).filePath(src.completeBaseName() + " (" + QString::number(n) + ")." + src.suffix());
+  if (!QFile::copy(src.absoluteFilePath(), target)) return "Cannot copy " + src.fileName() + " into Nemu's data folder";
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("INSERT INTO mods(hash, file, enabled, position) "
+            "VALUES(?, ?, 1, (SELECT IFNULL(MAX(position), 0) + 1 FROM mods WHERE hash = ?))");
+  q.addBindValue(hash);
+  q.addBindValue(target);
+  q.addBindValue(hash);
+  q.exec();
+  emit modsChanged(hash);
+  return {};
+}
+
+void Library::setModEnabled(qint64 id, bool on) {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("UPDATE mods SET enabled = ? WHERE id = ?");
+  q.addBindValue(on ? 1 : 0);
+  q.addBindValue(id);
+  q.exec();
+  emitFor("mods", id, &Library::modsChanged);
+}
+
+void Library::moveMod(qint64 id, int delta) {
+  const QString hash = hashOf("mods", id);
+  if (hash.isEmpty()) return;
+  QVariantList list = mods(hash);
+  int at = -1;
+  for (int i = 0; i < list.size(); ++i)
+    if (list[i].toMap().value("id").toLongLong() == id) at = i;
+  const int to = at + delta;
+  if (at < 0 || to < 0 || to >= list.size()) return;
+  list.move(at, to);
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("UPDATE mods SET position = ? WHERE id = ?");
+  for (int i = 0; i < list.size(); ++i) {
+    q.addBindValue(i + 1);
+    q.addBindValue(list[i].toMap().value("id"));
+    q.exec();
+  }
+  emit modsChanged(hash);
+}
+
+void Library::removeMod(qint64 id) {
+  const QString hash = hashOf("mods", id);
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("SELECT file FROM mods WHERE id = ?");
+  q.addBindValue(id);
+  q.exec();
+  if (q.next()) QFile::remove(q.value(0).toString());  // (our own copy)
+  q.prepare("DELETE FROM mods WHERE id = ?");
+  q.addBindValue(id);
+  q.exec();
+  if (!hash.isEmpty()) emit modsChanged(hash);
+}
+
+QString Library::hashOf(const char* table, qint64 id) const {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare(QString("SELECT hash FROM %1 WHERE id = ?").arg(QLatin1String(table)));
+  q.addBindValue(id);
+  q.exec();
+  return q.next() ? q.value(0).toString() : QString();
+}
+
+void Library::emitFor(const char* table, qint64 id, void (Library::*signal)(const QString&)) {
+  const QString hash = hashOf(table, id);
+  if (!hash.isEmpty()) emit (this->*signal)(hash);
+}
+
+QString Library::boxartPath(const QString& hash) const {
+  return QDir(data_dir_).filePath("boxart/" + hash + ".png");
+}
+
+void Library::setDbName(const QString& hash, const QString& name) {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("UPDATE games SET db_name = ? WHERE hash = ? AND IFNULL(db_name, '') <> ?");
+  q.addBindValue(name);
+  q.addBindValue(hash);
+  q.addBindValue(name);
+  q.exec();
+  if (q.numRowsAffected() > 0) emit gamesChanged();
+}
+
+void Library::setBoxart(const QString& hash, bool found) {
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("UPDATE games SET boxart_state = ?, boxart_time = ? WHERE hash = ?");
+  q.addBindValue(found ? 1 : 2);
+  q.addBindValue(QDateTime::currentMSecsSinceEpoch());
+  q.addBindValue(hash);
   q.exec();
   emit gamesChanged();
 }

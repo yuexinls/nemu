@@ -5,33 +5,144 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
-// The frontend's own vocabulary for input, independent of any windowing
-// library. The SDL layer translates to and from these; everything else
-// (mapping, hotkeys, tests) is plain C++.
+// The keyboard keys and gamepad buttons the frontend knows, each with a stable
+// id (its enumerator's name, used in the settings file: "RShift") and a label
+// for people ("Right Shift"). Physical keys: a key is where it is on a US
+// layout (programs translate by scan code), so "Z" is the key left of X even
+// on a French keyboard, where it is labelled W.
+#include <string>
+
 namespace emu::frontend {
 
-enum class Key {
-  Unknown,
-  Up, Down, Left, Right, W, A, S, D,
-  Z, X, C, V, Q, E, Return, RShift,
-  Escape, Tab, P, R, M,
-  F5, F8, F11, F12,
-  Num1, Num2, Num3, Num4,
-  Count_  // keep last
-};
+// ENTRY(enumerator, label)
+#define NEMU_KEYS(ENTRY) \
+  ENTRY(Unknown, "Unknown") \
+  ENTRY(Up, "Up") \
+  ENTRY(Down, "Down") \
+  ENTRY(Left, "Left") \
+  ENTRY(Right, "Right") \
+  ENTRY(A, "A") \
+  ENTRY(B, "B") \
+  ENTRY(C, "C") \
+  ENTRY(D, "D") \
+  ENTRY(E, "E") \
+  ENTRY(F, "F") \
+  ENTRY(G, "G") \
+  ENTRY(H, "H") \
+  ENTRY(I, "I") \
+  ENTRY(J, "J") \
+  ENTRY(K, "K") \
+  ENTRY(L, "L") \
+  ENTRY(M, "M") \
+  ENTRY(N, "N") \
+  ENTRY(O, "O") \
+  ENTRY(P, "P") \
+  ENTRY(Q, "Q") \
+  ENTRY(R, "R") \
+  ENTRY(S, "S") \
+  ENTRY(T, "T") \
+  ENTRY(U, "U") \
+  ENTRY(V, "V") \
+  ENTRY(W, "W") \
+  ENTRY(X, "X") \
+  ENTRY(Y, "Y") \
+  ENTRY(Z, "Z") \
+  ENTRY(Num0, "0") \
+  ENTRY(Num1, "1") \
+  ENTRY(Num2, "2") \
+  ENTRY(Num3, "3") \
+  ENTRY(Num4, "4") \
+  ENTRY(Num5, "5") \
+  ENTRY(Num6, "6") \
+  ENTRY(Num7, "7") \
+  ENTRY(Num8, "8") \
+  ENTRY(Num9, "9") \
+  ENTRY(F1, "F1") \
+  ENTRY(F2, "F2") \
+  ENTRY(F3, "F3") \
+  ENTRY(F4, "F4") \
+  ENTRY(F5, "F5") \
+  ENTRY(F6, "F6") \
+  ENTRY(F7, "F7") \
+  ENTRY(F8, "F8") \
+  ENTRY(F9, "F9") \
+  ENTRY(F10, "F10") \
+  ENTRY(F11, "F11") \
+  ENTRY(F12, "F12") \
+  ENTRY(Return, "Enter") \
+  ENTRY(Escape, "Esc") \
+  ENTRY(Tab, "Tab") \
+  ENTRY(Space, "Space") \
+  ENTRY(Backspace, "Backspace") \
+  ENTRY(Insert, "Insert") \
+  ENTRY(Delete, "Delete") \
+  ENTRY(Home, "Home") \
+  ENTRY(End, "End") \
+  ENTRY(PageUp, "Page Up") \
+  ENTRY(PageDown, "Page Down") \
+  ENTRY(LShift, "Left Shift") \
+  ENTRY(RShift, "Right Shift") \
+  ENTRY(LCtrl, "Left Ctrl") \
+  ENTRY(RCtrl, "Right Ctrl") \
+  ENTRY(LAlt, "Left Alt") \
+  ENTRY(RAlt, "Right Alt") \
+  ENTRY(Minus, "-") \
+  ENTRY(Equals, "=") \
+  ENTRY(LeftBracket, "[") \
+  ENTRY(RightBracket, "]") \
+  ENTRY(Backslash, "\\") \
+  ENTRY(Semicolon, ";") \
+  ENTRY(Apostrophe, "'") \
+  ENTRY(Grave, "`") \
+  ENTRY(Comma, ",") \
+  ENTRY(Period, ".") \
+  ENTRY(Slash, "/") \
+  ENTRY(Keypad0, "Keypad 0") \
+  ENTRY(Keypad1, "Keypad 1") \
+  ENTRY(Keypad2, "Keypad 2") \
+  ENTRY(Keypad3, "Keypad 3") \
+  ENTRY(Keypad4, "Keypad 4") \
+  ENTRY(Keypad5, "Keypad 5") \
+  ENTRY(Keypad6, "Keypad 6") \
+  ENTRY(Keypad7, "Keypad 7") \
+  ENTRY(Keypad8, "Keypad 8") \
+  ENTRY(Keypad9, "Keypad 9") \
+  ENTRY(KeypadEnter, "Keypad Enter") \
+  ENTRY(KeypadPlus, "Keypad +") \
+  ENTRY(KeypadMinus, "Keypad -") \
+  ENTRY(KeypadMultiply, "Keypad *") \
+  ENTRY(KeypadDivide, "Keypad /") \
+  ENTRY(KeypadPeriod, "Keypad .") \
 
-// Gamepad buttons by physical position (Xbox-style names), as SDL's
-// GameController API reports them.
-enum class PadButton {
-  Unknown,
-  South, East, West, North,
-  Back, Start,
-  DpadUp, DpadDown, DpadLeft, DpadRight,
-  LeftShoulder, RightShoulder, LeftStick, RightStick,
-  Count_  // keep last
-};
+#define NEMU_PAD_BUTTONS(ENTRY) \
+  ENTRY(Unknown, "Unknown") \
+  ENTRY(South, "South (A on Xbox, Cross on PlayStation)") \
+  ENTRY(East, "East (B on Xbox, Circle)") \
+  ENTRY(West, "West (X on Xbox, Square)") \
+  ENTRY(North, "North (Y on Xbox, Triangle)") \
+  ENTRY(Back, "Back / Select") \
+  ENTRY(Start, "Start") \
+  ENTRY(DpadUp, "D-pad Up") \
+  ENTRY(DpadDown, "D-pad Down") \
+  ENTRY(DpadLeft, "D-pad Left") \
+  ENTRY(DpadRight, "D-pad Right") \
+  ENTRY(LeftShoulder, "Left Shoulder") \
+  ENTRY(RightShoulder, "Right Shoulder") \
+  ENTRY(LeftStick, "Left Stick (click)") \
+  ENTRY(RightStick, "Right Stick (click)") \
 
-// Gamepad axes. Sticks: -32768 (left / up) .. 32767; triggers: 0 .. 32767.
+#define NEMU_ENUMERATOR(name, label) name,
+enum class Key { NEMU_KEYS(NEMU_ENUMERATOR) Count_ };
+enum class PadButton { NEMU_PAD_BUTTONS(NEMU_ENUMERATOR) Count_ };
+#undef NEMU_ENUMERATOR
+
 enum class PadAxis { LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight, Count_ };
+
+const char* key_id(Key k);              // "RShift"; "Unknown" for anything else
+const char* key_label(Key k);           // "Right Shift"
+Key key_from_id(const std::string& id);  // Key::Unknown if none
+const char* pad_button_id(PadButton b);
+const char* pad_button_label(PadButton b);
+PadButton pad_button_from_id(const std::string& id);
 
 }  // namespace emu::frontend

@@ -23,6 +23,8 @@ class EmulatorView : public QQuickItem {
   QML_ELEMENT
   Q_PROPERTY(emu::frontend::Backend* backend READ backend WRITE setBackend NOTIFY backendChanged)
   Q_PROPERTY(bool integerScale READ integerScale WRITE setIntegerScale NOTIFY integerScaleChanged)
+  Q_PROPERTY(bool tvShape READ tvShape WRITE setTvShape NOTIFY tvShapeChanged)
+  Q_PROPERTY(bool smoothPixels READ smoothPixels WRITE setSmoothPixels NOTIFY smoothPixelsChanged)
   Q_PROPERTY(QRectF pictureRect READ pictureRect NOTIFY pictureRectChanged)
 
  public:
@@ -33,10 +35,18 @@ class EmulatorView : public QQuickItem {
   bool integerScale() const { return integer_scale_; }
   void setIntegerScale(bool on);
   QRectF pictureRect() const { return picture_rect_; }
+  // The console's TV pixel shape (SystemInfo::pixel_aspect) instead of square pixels.
+  bool tvShape() const { return tv_shape_; }
+  void setTvShape(bool on);
+  // Linear filtering instead of sharp pixels (visible when not scaling by whole pixels).
+  bool smoothPixels() const { return smooth_; }
+  void setSmoothPixels(bool on);
 
  signals:
   void backendChanged();
   void integerScaleChanged();
+  void tvShapeChanged();
+  void smoothPixelsChanged();
   void pictureRectChanged();
 
  protected:
@@ -53,6 +63,8 @@ class EmulatorView : public QQuickItem {
 
   QPointer<Backend> backend_;
   bool integer_scale_ = true;
+  bool tv_shape_ = false;
+  bool smooth_ = false;
   QSize display_{256, 240};
   QRectF picture_rect_;
   u64 uploaded_serial_ = 0;  // render thread

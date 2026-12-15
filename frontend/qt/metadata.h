@@ -1,0 +1,101 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <QDateTime>
+#include <QHash>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QPointer>
+#include <QSet>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <QtQml/qqmlregistration.h>
+#include <deque>
+
+#include "frontend/qt/library.h"
+
+namespace emu::frontend {
+
+// Names and box art from libretro, for the library:
+//  - the game database (libretro-database's No-Intro DAT for each system,
+//    downloaded once into <data>/databases/) gives the official name of a game
+//    from the library's hash (SHA-1 without the dump header: the DAT's "unh"
+//    entries), so titles read "The Legend of Zelda" however the file is named;
+//  - box art comes from libretro's thumbnails (thumbnails.libretro.com, else
+//    the same collection on GitHub), by that name, else by the file's name, into
+//    <data>/boxart/<hash>.png. A game without box art is asked for again after
+//    kRetryDays.
+// Downloads go one system database / kParallel images at a time, in the
+// background, after every library change; nothing is sent but the file names.
+// Turned off with setEnabled(false) ("Download names and box art" setting).
+class Metadata : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Created by main()")
+  Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
+  Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+
+ public:
+  static constexpr int kParallel = 4;
+  static constexpr int kRetryDays = 30;
+  static constexpr int kDatabaseMaxAgeDays = 90;  // refreshed after this
+
+  // Where to download from (tests point these at local folders).
+  struct Sources {
+    QString database = "https://raw.githubusercontent.com/libretro/libretro-database/master/metadat/no-intro/";
+    QString thumbnails = "https://thumbnails.libretro.com/";
+    QString thumbnails_fallback = "https://raw.githubusercontent.com/libretro-thumbnails/";
+  };
+
+  Metadata(Library* library, const QString& data_dir, QObject* parent = nullptr);
+  Metadata(Library* library, const QString& data_dir, Sources sources, QObject* parent = nullptr);
+
+  bool enabled() const { return enabled_; }
+  void setEnabled(bool on);
+  bool busy() const { return !queue_.empty() || active_ > 0 || !db_loading_.isEmpty(); }
+
+  // libretro's name for a system ("Nintendo - Nintendo Entertainment System"), or "".
+  static QString libretroSystem(const QString& system_id);
+  // A name as libretro's thumbnail files spell it: &*/:`<>?\|" become _.
+  static QString thumbnailName(const QString& name);
+  // A DAT's games: SHA-1 (lowercase, of the headerless data) -> name.
+  static QHash<QString, QString> parseDat(const QByteArray& dat);
+
+  // Look at the library now (it also happens by itself after each change).
+  Q_INVOKABLE void refresh();
+  // For tests: run until nothing is left to do (or `ms` passed).
+  bool waitIdle(int ms = 10000);
+
+ signals:
+  void enabledChanged();
+  void busyChanged();
+
+ private:
+  struct Job {
+    QString hash, system, name;
+    QStringList urls;  // tried in order until one has the picture
+  };
+  void loadDatabase(const QString& system);
+  void databaseReady(const QString& system, const QByteArray& dat);
+  void pump();
+  void fetch(Job job);
+
+  QPointer<Library> library_;
+  QString data_dir_;
+  Sources sources_;
+  QNetworkAccessManager net_;
+  QTimer debounce_;
+  bool enabled_ = true;
+  QHash<QString, QHash<QString, QString>> names_;  // system -> (sha1 -> name)
+  QSet<QString> db_loading_, db_failed_;
+  std::deque<Job> queue_;
+  QSet<QString> queued_;  // hashes waiting or being fetched
+  int active_ = 0;
+};
+
+}  // namespace emu::frontend

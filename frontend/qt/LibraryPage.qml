@@ -19,9 +19,11 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
 
     required property GameListModel games
     required property Library library
+    property Metadata metadata: null
     signal play(string path)
     signal addFolderRequested()
     signal manageFoldersRequested()
+    signal modsRequested(string hash, string title)
 
     function focusList() { list.forceActiveFocus() }
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
@@ -76,7 +78,7 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                 }
                 Item { Layout.fillWidth: true }
                 BusyIndicator {
-                    running: page.library.scanning
+                    running: page.library.scanning || (page.metadata !== null && page.metadata.busy)
                     visible: running
                     implicitWidth: 28
                     implicitHeight: 28
@@ -132,6 +134,8 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                 required property bool favorite
                 required property bool hidden
                 required property string snapshot
+                required property string boxart
+                readonly property string picture: boxart !== "" ? boxart : snapshot
 
                 width: ListView.view.width
                 height: 108
@@ -149,7 +153,7 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
 
                 contentItem: RowLayout {
                     spacing: 14
-                    Rectangle {  // the snapshot, or the system's name until there is one
+                    Rectangle {  // box art, else the snapshot, else the system's name
                         Layout.preferredWidth: 102
                         Layout.preferredHeight: 96
                         color: "#202020"
@@ -157,7 +161,7 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                         clip: true
                         Image {
                             anchors.fill: parent
-                            source: row.snapshot
+                            source: row.picture
                             fillMode: Image.PreserveAspectFit
                             smooth: false
                             asynchronous: true
@@ -166,7 +170,7 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                         Label {
                             anchors.centerIn: parent
                             width: parent.width - 8
-                            visible: row.snapshot === ""
+                            visible: row.picture === ""
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
                             text: row.systemName
@@ -272,6 +276,10 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
         MenuItem {
             text: page.menuGame.hidden ? qsTr("Show in the library") : qsTr("Hide from the library")
             onTriggered: page.library.setHidden(page.menuGame.hash, !page.menuGame.hidden)
+        }
+        MenuItem {
+            text: qsTr("Mods...")
+            onTriggered: page.modsRequested(page.menuGame.hash, page.menuGame.title)
         }
         MenuSeparator {}
         MenuItem {

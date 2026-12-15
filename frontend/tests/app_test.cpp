@@ -237,12 +237,17 @@ int main(int, char**) {
     r.app.step();
     r.platform.tap(Key::F12);
     r.app.step();
-    const fs::path shot1 = fs::path(env.data()) / "counter_001.bmp";
+    const fs::path shot1 = fs::path(env.data()) / "counter_001.png";
     CHECK(fs::exists(shot1));
-    CHECK_EQ(fs::file_size(shot1), 54 + 768 * 240);
+    std::ifstream png(shot1, std::ios::binary);
+    std::vector<unsigned char> head(24);
+    png.read(reinterpret_cast<char*>(head.data()), 24);
+    CHECK(head[0] == 0x89 && head[1] == 'P' && head[12] == 'I' && head[15] == 'R');  // a PNG, IHDR first
+    CHECK(head[16] == 0 && head[17] == 0 && head[18] == 1 && head[19] == 0);      // 256 wide
+    CHECK(head[20] == 0 && head[21] == 0 && head[22] == 0 && head[23] == 240);    // 240 high
     r.platform.tap(Key::F12);
     r.app.step();
-    CHECK(fs::exists(fs::path(env.data()) / "counter_002.bmp"));  // never overwrites
+    CHECK(fs::exists(fs::path(env.data()) / "counter_002.png"));  // never overwrites
   }
 
   // --- loading games: by drop, and failures that leave the running game alone ---
@@ -380,6 +385,31 @@ int main(int, char**) {
       bool sound = false;
       for (s16 v : r.platform.audio) sound |= v != 0;
       CHECK(sound);
+
+      // Volume: the same tone at 50% is the full-volume samples halved; 0% is silence.
+      {
+        Rig half(env), silent(env);
+        half.app.session().set_volume(50);
+        silent.app.session().set_volume(-5);  // clamped to 0
+        CHECK_EQ(half.app.session().volume(), 50);
+        CHECK_EQ(silent.app.session().volume(), 0);
+        Rig full(env);
+        for (Rig* x : {&full, &half, &silent}) {
+          CHECK(x->app.load_rom(tone_rom));
+          for (int i = 0; i < 6; ++i) {
+            x->app.step();
+            x->platform.play(800);
+          }
+        }
+        CHECK(!full.platform.audio.empty() && full.platform.audio.size() == half.platform.audio.size());
+        bool halved = true, quiet = true, loud = false;
+        for (size_t i = 0; i < full.platform.audio.size(); ++i) {
+          halved &= half.platform.audio[i] == static_cast<s16>(full.platform.audio[i] * 50 / 100);
+          loud |= full.platform.audio[i] != 0;
+        }
+        for (s16 v : silent.platform.audio) quiet &= v == 0;
+        CHECK(halved && loud && quiet);
+      }
 
       // Rate control: a long queue slows production, a short one speeds it up.
       auto produced_over = [&](u64 hold_queue_at, int frames) {

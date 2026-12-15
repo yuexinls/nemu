@@ -24,7 +24,7 @@ namespace emu::frontend {
 //
 // Hotkeys:  Esc quit | P pause | R reset | M mute | F5 save state | F8 load state |
 //           1-4 pick the save slot | Tab (hold) fast-forward x4 |
-//           F11 fullscreen | F12 screenshot (.bmp) | drop a game on the window to load it
+//           F11 fullscreen | F12 screenshot (.png) | drop a game on the window to load it
 // Status messages show in the title for two seconds; errors in a message box.
 class App {
  public:

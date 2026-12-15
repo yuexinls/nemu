@@ -14,10 +14,14 @@
 #include <chrono>
 #include <cmath>
 
+#include "frontend/qt/achievements.h"
 #include "frontend/qt/library.h"
 #include "frontend/qt/qt_keys.h"
 #include <QDir>
 #include <QImage>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QShortcutEvent>
 
 #include "frontend/sdl/sdl_gamepads.h"
 
@@ -67,6 +71,7 @@ Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options optio
 }
 
 Backend::~Backend() {
+  endCapture();
   endPlay();
   timer_.stop();
   if (window_) disconnect(window_, nullptr, this, nullptr);
@@ -163,18 +168,35 @@ bool Backend::openFile(const QString& path) {
   // The library knows the game by content: hash before loading (the file is
   // read either way). A failed load leaves the previous game running.
   const QString hash = library_ ? library_->recordFile(path) : QString();
+  // Mods of the game to load (its own list; nothing for a game the library does not know).
+  std::vector<std::string> mods;
+  if (library_)
+    for (const QString& m : library_->enabledModFiles(hash)) mods.push_back(m.toStdString());
+  session_.set_load_patches(mods);
+  if (achievements_) achievements_->beforeLoad();
   if (hasGame()) {
     const QString prev_hash = game_hash_;
     endPlay();  // before its frame and console are replaced
     if (!session_.load(path.toStdString())) {
       game_hash_ = prev_hash;
       if (library_) session_id_ = library_->beginSession(game_hash_);
+      if (achievements_) achievements_->loadFailed();
       return false;
     }
   } else if (!session_.load(path.toStdString())) {
     return false;
   }
+  if (achievements_) {
+    // RetroAchievements knows games as they are dumped: none while mods change them.
+    const QFileInfo info(path);
+    const bool beside_patch = QFileInfo::exists(info.dir().filePath(info.completeBaseName() + ".ips")) ||
+                              QFileInfo::exists(info.dir().filePath(info.completeBaseName() + ".bps"));
+    Console* c = session_.console();
+    achievements_->startGame(c ? QString::fromStdString(c->system().id) : QString(), path, !mods.empty() || beside_patch);
+  }
   game_hash_ = hash;
+  active_cheats_ = 0;
+  applyCheats();
   session_id_ = library_ ? library_->beginSession(hash) : 0;
   played_ms_ = written_ms_ = 0;
   last_poll_ms_ = 0;
@@ -189,11 +211,241 @@ bool Backend::openFile(const QString& path) {
   return true;
 }
 
-void Backend::setLibrary(Library* library) { library_ = library; }
+void Backend::setLibrary(Library* library) {
+  if (library_) disconnect(library_, nullptr, this, nullptr);
+  library_ = library;
+  if (library_)
+    connect(library_, &Library::cheatsChanged, this, [this](const QString& hash) {
+      if (hash == game_hash_) applyCheats();
+    });
+}
+
+void Backend::setAchievements(Achievements* achievements) {
+  achievements_ = achievements;
+  // (Set once, before any game: the emulation thread calls it after every frame.)
+  session_.each_frame = [a = achievements](Console& c) { a->doFrame(c); };
+}
+
+void Backend::reset() {
+  session_.reset();
+  if (achievements_ && hasGame()) achievements_->reset();
+}
+
+void Backend::loadState() {
+  session_.load_state(slot_);
+  if (achievements_ && hasGame()) achievements_->reset();  // (progress counters start over)
+}
+
+QString Backend::checkCheat(const QString& code) const {
+  Console* c = const_cast<Session&>(session_).console();
+  if (!c || !hasGame()) return QStringLiteral("Start the game first");
+  std::vector<Cheat> parsed;
+  std::string err;
+  return parse_cheat(c->system().id, code.toStdString(), c->memory_regions(), parsed, err) ? QString()
+                                                                                         : QString::fromStdString(err);
+}
+
+void Backend::applyCheats() {
+  Console* c = session_.console();
+  if (!c || !hasGame()) return;
+  std::vector<Cheat> all;
+  int count = 0;
+  if (library_)
+    for (const QVariant& v : library_->cheats(game_hash_)) {
+      const QVariantMap m = v.toMap();
+      if (!m.value("enabled").toBool()) continue;
+      std::vector<Cheat> parsed;
+      std::string err;
+      if (!parse_cheat(c->system().id, m.value("code").toString().toStdString(), c->memory_regions(), parsed, err)) {
+        emit message("Cheat '" + m.value("code").toString() + "' skipped: " + QString::fromStdString(err));
+        continue;
+      }
+      all.insert(all.end(), parsed.begin(), parsed.end());
+      ++count;
+    }
+  session_.set_cheats(all);
+  if (count != active_cheats_ || count > 0) {
+    active_cheats_ = count;
+    emit cheatsApplied();
+  }
+}
+
+void Backend::restartGame() {
+  if (hasGame()) openFile(gamePath());
+}
+
+double Backend::pixelAspect() const {
+  Console* c = const_cast<Session&>(session_).console();
+  return c && hasGame() && c->system().pixel_aspect > 0 ? c->system().pixel_aspect : 1.0;
+}
+
+void Backend::setVolume(int percent) {
+  const int before = session_.volume();
+  session_.set_volume(percent);
+  if (session_.volume() != before) emit volumeChanged();
+}
+
+// ---- remapping ---------------------------------------------------------------
+
+namespace {
+
+// The keys Main.qml's shortcuts use while a game runs: a game button bound to
+// one would never see it.
+const char* reserved_key(Key k) {
+  switch (k) {
+    case Key::Tab: return "fast-forward";
+    case Key::P: return "pause";
+    case Key::R: return "reset";
+    case Key::M: return "mute";
+    case Key::F5: return "save state";
+    case Key::F8: return "load state";
+    case Key::F11: return "fullscreen";
+    case Key::F12: return "screenshot";
+    case Key::Num1:
+    case Key::Num2:
+    case Key::Num3:
+    case Key::Num4: return "state slot";
+    default: return nullptr;
+  }
+}
+
+}  // namespace
+
+QVariantList Backend::bindableRoles() const {
+  QVariantList out;
+  for (int r = 1; r < static_cast<int>(Role::Count_); ++r)
+    if (is_button_role(static_cast<Role>(r)))
+      out.push_back(QVariantMap{{"role", r}, {"label", QString::fromLatin1(role_label(static_cast<Role>(r)))}});
+  return out;
+}
+
+QString Backend::keysText(int role) const {
+  QStringList names;
+  if (role > 0 && role < static_cast<int>(Role::Count_))
+    for (Key k : bindings().keys[static_cast<size_t>(role)]) names << QString::fromUtf8(key_label(k));
+  return names.join(", ");
+}
+
+QString Backend::buttonsText(int role) const {
+  QStringList names;
+  if (role > 0 && role < static_cast<int>(Role::Count_))
+    for (PadButton b : bindings().buttons[static_cast<size_t>(role)]) names << QString::fromUtf8(pad_button_label(b));
+  return names.join(", ");
+}
+
+QString Backend::bindingsText() const { return QString::fromStdString(bindings().to_text()); }
+
+void Backend::setBindings(const Bindings& b) {
+  input_.set_bindings(b);
+  input_.clear_all();  // a key held under the old table must not stay held
+  ++bindings_revision_;
+  emit bindingsChanged();
+}
+
+void Backend::setBindingsText(const QString& text) { setBindings(Bindings::from_text(text.toStdString())); }
+
+void Backend::resetBindings() {
+  setBindings(Bindings::defaults());
+  emit message("Controls set back to the defaults");
+}
+
+void Backend::clearBinding(int role, bool pad) {
+  if (!is_button_role(static_cast<Role>(role))) return;
+  Bindings b = bindings();
+  if (pad) b.buttons[static_cast<size_t>(role)].clear();
+  else b.keys[static_cast<size_t>(role)].clear();
+  setBindings(b);
+}
+
+void Backend::startCapture(int role, bool pad) {
+  if (!is_button_role(static_cast<Role>(role))) return;
+  if (capture_role_ < 0) qApp->installEventFilter(this);  // keys reach us before any item or shortcut
+  capture_role_ = role;
+  capture_pad_ = pad;
+  emit captureChanged();
+}
+
+void Backend::cancelCapture() { endCapture(); }
+
+void Backend::endCapture() {
+  if (capture_role_ < 0) return;
+  qApp->removeEventFilter(this);
+  capture_role_ = -1;
+  emit captureChanged();
+}
+
+void Backend::bindCaptured(Key k, PadButton button) {
+  const auto role = static_cast<size_t>(capture_role_);
+  Bindings b = bindings();
+  for (size_t r = 0; r < Bindings::kRoles; ++r) {  // one key, one role
+    if (k != Key::Unknown) std::erase(b.keys[r], k);
+    if (button != PadButton::Unknown) std::erase(b.buttons[r], button);
+  }
+  if (k != Key::Unknown) b.keys[role].push_back(k);
+  if (button != PadButton::Unknown) b.buttons[role].push_back(button);
+  endCapture();
+  setBindings(b);
+}
+
+bool Backend::eventFilter(QObject* watched, QEvent* event) {
+  if (capture_role_ < 0) return QObject::eventFilter(watched, event);
+  if (event->type() == QEvent::Shortcut) {  // a key of Nemu's own (P, F5...)
+    const auto* se = static_cast<QShortcutEvent*>(event);
+    emit message(se->key().toString(QKeySequence::NativeText) + " is one of Nemu's own keys: choose another");
+    return true;
+  }
+  if (event->type() == QEvent::ShortcutOverride) return false;  // let the shortcut system decide
+  if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
+  auto* ke = static_cast<QKeyEvent*>(event);
+  if (event->type() == QEvent::KeyRelease || ke->isAutoRepeat()) return true;
+  if (ke->key() == Qt::Key_Escape) {
+    endCapture();
+    return true;
+  }
+  if (capture_pad_) return true;  // waiting for a gamepad button: keys do nothing (but Esc)
+  const Key k = key_from_qt(ke->key(), ke->nativeScanCode(), ke->nativeVirtualKey(), ke->modifiers());
+  if (k == Key::Unknown) {
+    emit message("That key cannot be used: choose another");
+    return true;
+  }
+  if (const char* what = reserved_key(k)) {
+    emit message(QString::fromUtf8(key_label(k)) + " is Nemu's " + what + " key: choose another");
+    return true;
+  }
+  bindCaptured(k, PadButton::Unknown);
+  return true;
+}
+
+void Backend::padEvent(const Event& e) {
+  switch (e.type) {
+    case Event::Type::PadDown:
+      if (capture_role_ >= 0 && capture_pad_) {  // remapping: this button
+        if (e.button != PadButton::Unknown) bindCaptured(Key::Unknown, e.button);
+        break;
+      }
+      [[fallthrough]];
+    case Event::Type::PadUp:
+      if (window_active_) input_.pad(e.pad, e.button, e.type == Event::Type::PadDown);
+      break;
+    case Event::Type::PadAxis:
+      if (window_active_) input_.axis(e.pad, e.axis, e.value);
+      break;
+    case Event::Type::PadAdded:
+      emit message("Gamepad " + QString::number(e.pad + 1) + " connected");
+      break;
+    case Event::Type::PadRemoved:
+      input_.clear_pad(e.pad);
+      emit message("Gamepad " + QString::number(e.pad + 1) + " disconnected");
+      break;
+    default:
+      break;
+  }
+}
 
 void Backend::closeGame() {
   if (!hasGame()) return;
   endPlay();
+  if (achievements_) achievements_->stopGame();
   session_.close();
   game_hash_.clear();
   frame_ = FrameCopy{};
@@ -275,27 +527,7 @@ void Backend::key(Key k, bool down) {
 void Backend::poll() {
   if (pads_) {
     pads_->poll(pad_events_);
-    for (; !pad_events_.empty(); pad_events_.pop_front()) {
-      const Event& e = pad_events_.front();
-      switch (e.type) {
-        case Event::Type::PadDown:
-        case Event::Type::PadUp:
-          if (window_active_) input_.pad(e.pad, e.button, e.type == Event::Type::PadDown);
-          break;
-        case Event::Type::PadAxis:
-          if (window_active_) input_.axis(e.pad, e.axis, e.value);
-          break;
-        case Event::Type::PadAdded:
-          emit message("Gamepad " + QString::number(e.pad + 1) + " connected");
-          break;
-        case Event::Type::PadRemoved:
-          input_.clear_pad(e.pad);
-          emit message("Gamepad " + QString::number(e.pad + 1) + " disconnected");
-          break;
-        default:
-          break;
-      }
-    }
+    for (; !pad_events_.empty(); pad_events_.pop_front()) padEvent(pad_events_.front());
     if (!window_active_) input_.clear_all();
   }
   if (!hasGame()) return;
@@ -313,6 +545,10 @@ void Backend::poll() {
     library_->updateSession(session_id_, played_ms_ / 1000);
   }
   if (!snapshot_taken_ && played_ms_ >= snapshot_after_ms_) takeSnapshot();
+  if (achievements_ && session_.paused() && t - last_idle_ms_ >= 1000) {  // (running: the frames do this)
+    last_idle_ms_ = t;
+    achievements_->idle();
+  }
 
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
   if (fps_since_ms_ == 0 || fps_serial_ == 0) {

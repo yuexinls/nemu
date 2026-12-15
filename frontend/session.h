@@ -16,6 +16,7 @@
 #include "common/console.h"
 #include "common/core_registry.h"
 #include "frontend/audio_output.h"
+#include "frontend/cheats.h"
 #include "frontend/emu_thread.h"
 #include "frontend/input_map.h"
 
@@ -30,7 +31,7 @@ namespace emu::frontend {
 // Files, all named after the game "<stem>": battery saves "<stem>.<ext>", one
 // per persistent memory region, written when changed (checked every
 // kSaveRamCheckFrames frames and on load/quit); save states "<stem>.state<slot>"
-// (common/state_file.h); screenshots "<stem>_NNN.bmp". Where: with `organized`
+// (common/state_file.h); screenshots "<stem>_NNN.png". Where: with `organized`
 // (the programs since M12), in data_dir/saves/<system>/, data_dir/states/<system>/
 // and data_dir/screenshots/<system>/, copying a game's old files from beside it
 // the first time (import_beside_game); else all in data_dir, or beside the game. A patch "<stem>.bps" or "<stem>.ips" beside the
@@ -94,6 +95,9 @@ class Session {
   void set_muted(bool muted);
   bool muted() const { return muted_; }
   bool audio_available() const { return audio_open_; }
+  // 0 (silent) to 100 (as the console makes it). Any thread.
+  void set_volume(int percent) { volume_ = percent < 0 ? 0 : percent > 100 ? 100 : percent; }
+  int volume() const { return volume_; }
   double audio_rate_scale() const { return rate_scale_; }
 
   // Unthreaded: one step (1 frame, or kFastForwardFactor while fast-forwarding)
@@ -119,6 +123,15 @@ class Session {
   void load_state(int slot);
   void screenshot();
   void flush_saves();  // writes each battery save that changed
+  // The game's active cheats (replacing the previous set; cleared by load()).
+  // False, with a message, if the console cannot apply some of them.
+  bool set_cheats(const std::vector<Cheat>& cheats);
+  // Mods: patches applied in order when a game loads, after the one beside
+  // the game (load() takes them for that game only).
+  void set_load_patches(std::vector<std::string> paths) { load_patches_ = std::move(paths); }
+  // Called after every emulated frame (on the emulation thread in threaded
+  // mode): achievements are checked there. Set it before the first load.
+  std::function<void(Console&)> each_frame;
 
   std::string state_path(int slot) const;
   std::string save_path(const std::string& ext) const;
@@ -144,6 +157,7 @@ class Session {
   void do_load_state(int slot);
   void do_screenshot();
   void do_flush_saves();
+  void apply_ram_cheats();  // on the worker (or the caller's thread unthreaded) after each step
   std::string data_path(const char* kind, const std::string& name) const;
   void import_beside_game();
   static std::string file_name(const std::string& path);
@@ -155,11 +169,14 @@ class Session {
   Options options_;
   std::vector<DeviceDesc> devices_;
   std::vector<SaveFile> saves_;
+  std::vector<Cheat> ram_cheats_;  // worker-owned once set (set through on_core)
+  std::vector<std::string> load_patches_;
   std::string game_path_;
 
   std::atomic<bool> paused_{false};
   std::atomic<bool> fast_forward_{false};
   std::atomic<bool> muted_{false};
+  std::atomic<int> volume_{100};
   bool audio_open_ = false;
   int audio_rate_ = 0;
   double rate_scale_ = 1.0;

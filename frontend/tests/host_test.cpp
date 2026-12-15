@@ -215,7 +215,7 @@ int main(int, char**) {
       CHECK(fs::exists(data / "states" / "test" / "Zelda.state1"));
       r.platform.tap(Key::F12);
       r.app.step();
-      CHECK(fs::exists(data / "screenshots" / "test" / "Zelda_001.bmp"));
+      CHECK(fs::exists(data / "screenshots" / "test" / "Zelda_001.png"));
       CHECK(!fs::exists(games / "Zelda.state1"));                     // the game's folder stays untouched
     }
     old_sav[0] = 7;  // an import happens once: the data folder's copy wins from then on

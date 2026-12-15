@@ -18,62 +18,104 @@
 
 namespace emu::frontend {
 
-// Right Shift (the NES Select key) by its native code: Qt itself has only
-// Qt::Key_Shift for both. Where the platform reports neither code, any Shift counts.
-inline bool is_right_shift(quint32 scan_code, quint32 virtual_key) {
+// Left or right modifier, by native code (Qt has one Qt::Key_Shift for both).
+// Windows: scan codes (0x100 = extended); X11/Wayland: evdev + 8; macOS:
+// virtual key codes. Without native codes (synthetic events, tests): Shift
+// counts as Right Shift (the default Select), Ctrl and Alt as the left ones.
+inline Key modifier_from_native(int qt_key, quint32 scan_code, quint32 virtual_key) {
+  const bool shift = qt_key == Qt::Key_Shift, ctrl = qt_key == Qt::Key_Control, alt = qt_key == Qt::Key_Alt || qt_key == Qt::Key_AltGr;
 #if defined(Q_OS_WIN)
   (void)virtual_key;
-  return scan_code == 0x36 || scan_code == 0;  // 0x2A is the left one
+  const quint32 code = scan_code;
+  const bool right = shift ? code == 0x36 : (code & 0x100) != 0;  // RShift is not "extended"; RCtrl/RAlt are
+  const bool known = code != 0;
 #elif defined(Q_OS_MACOS)
   (void)scan_code;
-  return virtual_key == 0x3C || virtual_key == 0;  // kVK_RightShift; 0x38 is the left one
+  const quint32 code = virtual_key;
+  const bool right = code == 0x3C || code == 0x3E || code == 0x3D;  // kVK_RightShift/RightControl/RightOption
+  const bool known = code != 0;
 #else
   (void)virtual_key;
-  return scan_code == 62 || scan_code == 0;  // X11 / evdev+8; 50 is the left one
+  const quint32 code = scan_code;
+  const bool right = code == 62 || code == 105 || code == 108;  // RShift, RCtrl, RAlt
+  const bool known = code != 0;
 #endif
+  if (qt_key == Qt::Key_AltGr) return Key::RAlt;
+  if (shift) return !known || right ? Key::RShift : Key::LShift;
+  if (ctrl) return known && right ? Key::RCtrl : Key::LCtrl;
+  if (alt) return known && right ? Key::RAlt : Key::LAlt;
+  return Key::Unknown;
 }
 
-// The game keys and the hold-to-fast-forward key. The other hotkeys (F5, P...)
-// are window shortcuts in Main.qml.
-inline Key key_from_qt(int qt_key, quint32 scan_code = 0, quint32 virtual_key = 0) {
+// Kept for the tests and callers of M11: true for Right Shift.
+inline bool is_right_shift(quint32 scan_code, quint32 virtual_key) {
+  return modifier_from_native(Qt::Key_Shift, scan_code, virtual_key) == Key::RShift;
+}
+
+// Qt's key (as printed on the user's keyboard) to the frontend's.
+inline Key key_from_qt(int qt_key, quint32 scan_code = 0, quint32 virtual_key = 0,
+                       Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+  const bool keypad = modifiers.testFlag(Qt::KeypadModifier);
+  if (qt_key >= Qt::Key_A && qt_key <= Qt::Key_Z) return static_cast<Key>(static_cast<int>(Key::A) + (qt_key - Qt::Key_A));
+  if (qt_key >= Qt::Key_0 && qt_key <= Qt::Key_9)
+    return static_cast<Key>(static_cast<int>(keypad ? Key::Keypad0 : Key::Num0) + (qt_key - Qt::Key_0));
+  if (qt_key >= Qt::Key_F1 && qt_key <= Qt::Key_F12) return static_cast<Key>(static_cast<int>(Key::F1) + (qt_key - Qt::Key_F1));
   switch (qt_key) {
     case Qt::Key_Up: return Key::Up;
     case Qt::Key_Down: return Key::Down;
     case Qt::Key_Left: return Key::Left;
     case Qt::Key_Right: return Key::Right;
-    case Qt::Key_W: return Key::W;
-    case Qt::Key_A: return Key::A;
-    case Qt::Key_S: return Key::S;
-    case Qt::Key_D: return Key::D;
-    case Qt::Key_Z: return Key::Z;
-    case Qt::Key_X: return Key::X;
-    case Qt::Key_C: return Key::C;
-    case Qt::Key_V: return Key::V;
-    case Qt::Key_Q: return Key::Q;
-    case Qt::Key_E: return Key::E;
-    case Qt::Key_Return:
-    case Qt::Key_Enter: return Key::Return;
-    case Qt::Key_Shift: return is_right_shift(scan_code, virtual_key) ? Key::RShift : Key::Unknown;
+    case Qt::Key_Return: return Key::Return;
+    case Qt::Key_Enter: return keypad ? Key::KeypadEnter : Key::Return;
+    case Qt::Key_Escape: return Key::Escape;
     case Qt::Key_Tab: return Key::Tab;
+    case Qt::Key_Space: return Key::Space;
+    case Qt::Key_Backspace: return Key::Backspace;
+    case Qt::Key_Insert: return Key::Insert;
+    case Qt::Key_Delete: return Key::Delete;
+    case Qt::Key_Home: return Key::Home;
+    case Qt::Key_End: return Key::End;
+    case Qt::Key_PageUp: return Key::PageUp;
+    case Qt::Key_PageDown: return Key::PageDown;
+    case Qt::Key_Shift:
+    case Qt::Key_Control:
+    case Qt::Key_Alt:
+    case Qt::Key_AltGr: return modifier_from_native(qt_key, scan_code, virtual_key);
+    case Qt::Key_Minus: return keypad ? Key::KeypadMinus : Key::Minus;
+    case Qt::Key_Plus: return keypad ? Key::KeypadPlus : Key::Equals;
+    case Qt::Key_Equal: return Key::Equals;
+    case Qt::Key_Asterisk: return keypad ? Key::KeypadMultiply : Key::Unknown;
+    case Qt::Key_Slash: return keypad ? Key::KeypadDivide : Key::Slash;
+    case Qt::Key_Period: return keypad ? Key::KeypadPeriod : Key::Period;
+    case Qt::Key_Comma: return Key::Comma;
+    case Qt::Key_BracketLeft: return Key::LeftBracket;
+    case Qt::Key_BracketRight: return Key::RightBracket;
+    case Qt::Key_Backslash: return Key::Backslash;
+    case Qt::Key_Semicolon: return Key::Semicolon;
+    case Qt::Key_Apostrophe: return Key::Apostrophe;
+    case Qt::Key_QuoteLeft: return Key::Grave;
     default: return Key::Unknown;
   }
 }
 
 // Where the picture goes in an item of size `item` (logical pixels): centred,
-// with the display size's shape. With `integer`, each picture pixel covers a
-// whole number of *physical* pixels (dpr = device pixels per logical pixel),
-// so pixels stay even on a 150% screen too; when even 1x does not fit, it
-// falls back to plain fitting.
-inline QRectF picture_rect(QSizeF item, QSize display, qreal dpr, bool integer) {
+// with the display size's shape, stretched horizontally by `pixel_aspect` (the
+// TV shape: 8/7 for the NES; 1 = square pixels). With `integer`, each picture
+// pixel is a whole number of *physical* pixels tall (dpr = device pixels per
+// logical pixel), and as wide too for square pixels, so pixels stay even on a
+// 150% screen; when even 1x does not fit, it falls back to plain fitting.
+inline QRectF picture_rect(QSizeF item, QSize display, qreal dpr, bool integer, qreal pixel_aspect = 1.0) {
   if (display.isEmpty() || item.isEmpty()) return {};
   if (dpr <= 0) dpr = 1;
-  const qreal fit = std::min(item.width() / display.width(), item.height() / display.height());
+  if (pixel_aspect <= 0) pixel_aspect = 1;
+  const qreal shown_w = display.width() * pixel_aspect;
+  const qreal fit = std::min(item.width() / shown_w, item.height() / display.height());
   qreal scale = fit;
   if (integer) {
     const qreal physical = std::floor(fit * dpr + 1e-6);
     if (physical >= 1) scale = physical / dpr;
   }
-  const QSizeF size(display.width() * scale, display.height() * scale);
+  const QSizeF size(shown_w * scale, display.height() * scale);
   // Snap the corner to a physical pixel too, or every pixel straddles two.
   const qreal x = std::floor((item.width() - size.width()) / 2 * dpr) / dpr;
   const qreal y = std::floor((item.height() - size.height()) / 2 * dpr) / dpr;
