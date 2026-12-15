@@ -43,4 +43,18 @@ const char* pad_button_id(PadButton b) { return lookup(kPadIds, b); }
 const char* pad_button_label(PadButton b) { return lookup(kPadLabels, b); }
 PadButton pad_button_from_id(const std::string& id) { return find<PadButton>(kPadIds, id); }
 
+const char* pad_button_short(PadButton b) {
+  switch (b) {
+    case PadButton::DpadUp: return "D-pad \xE2\x86\x91";     // arrows in UTF-8
+    case PadButton::DpadDown: return "D-pad \xE2\x86\x93";
+    case PadButton::DpadLeft: return "D-pad \xE2\x86\x90";
+    case PadButton::DpadRight: return "D-pad \xE2\x86\x92";
+    case PadButton::LeftShoulder: return "LB";
+    case PadButton::RightShoulder: return "RB";
+    case PadButton::LeftStick: return "L3";
+    case PadButton::RightStick: return "R3";
+    default: return pad_button_id(b);  // South, East, West, North, Back, Start
+  }
+}
+
 }  // namespace emu::frontend

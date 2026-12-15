@@ -138,6 +138,7 @@ class Backend : public QObject {
   Q_INVOKABLE QVariantList bindableRoles() const;
   Q_INVOKABLE QString keysText(int role) const;     // "Up, W"; "" if none
   Q_INVOKABLE QString buttonsText(int role) const;  // "D-pad Up"
+  Q_INVOKABLE QString buttonsShortText(int role) const;  // "D-pad ↑", "South"
   Q_INVOKABLE QString bindingsText() const;         // Bindings::to_text(), for the settings file
   Q_INVOKABLE void setBindingsText(const QString& text);
   Q_INVOKABLE void resetBindings();

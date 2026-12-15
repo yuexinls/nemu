@@ -19,14 +19,14 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 3. blargg instr_test-v5, instr_timing, cpu_interrupts_v2 | done: 23/23 (user confirmed on Windows/MSVC) |
 | 4+5. PPU: background, scrolling, sprites, sprite-0 hit, VBL/NMI race timing, open bus | done: blargg suite v2 30/30 + pixel tests |
 | 6. Controllers + frontend | done. User-verified on Windows with real games (Super Mario Bros., Ice Climber): video, keyboard, gamepad, F5/F8 + slots, F11, F12 (.bmp), pacing all fine. SDL glue + CMake frontend option now confirmed working |
-| 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x): mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
-| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) |
-| 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing|
-| 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in) |
-| 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts) |
+| 7. Mappers + battery saves | done in the sandbox (GCC + CMake 4.x), **not yet run on Windows/MSVC**: mappers 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66, 69, 78, 118, 180; blargg mmc3_test 7/7; Holy Mapperel 40/40; `.sav` files |
+| 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
+| 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
+| 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in); **not yet run on Windows** |
+| 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts); **not yet run on Windows with Qt 6.12** |
 | 11 (follow-up) | user-verified on Windows (Qt 6.12, 180 Hz screen): smooth with display sync |
-| 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nemu) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered |
-| 13. Polish | done in the sandbox: PNG screenshots, settings window (remapping, volume, video), box art + names from libretro, cheats (Game Genie, RAM codes) + mods (IPS/BPS per game), RetroAchievements softcore (rcheevos v12.5.0) |
+| 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nemu) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered; **not yet run on Windows** |
+| 13. Polish | done in the sandbox: PNG screenshots, settings window (remapping, volume, video), box art + names from libretro, cheats (Game Genie, RAM codes) + mods (IPS/BPS per game), RetroAchievements softcore (rcheevos v12.5.0); **not yet run on Windows** |
 | SNES core | after the v2 interface has settled (may run alongside M11-M13) |
 | Later polish: debugger views, config file, PNG screenshots | not started |
 
@@ -284,6 +284,43 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   touches the console goes through EmulationThread::call() (runs on the worker
   between frames; inline when no worker). Loading stops the worker, loads, and
   restarts it. Audio is pumped on the worker. This is the model Qt will use.
+- Build time (user: 10-20 min on Windows): the VS generator built one project at
+  a time and one file at a time; ~450 files (SDL's ~300 from source). Now /MP
+  (top-level add_compile_options, before SDL and rcheevos are added, so they
+  get it too) and `--parallel` in the instructions; NEMU_BUILD_TESTS=OFF skips
+  every test program. A tests-off build of both programs takes 45 s on the
+  sandbox's 2 cores (installed SDL). Rebuilding no longer needs a fresh build/.
+- Controls drawing (replacing Nemu's own): the user's "Nes Controller SVG
+  Vector" by Alex Martynov (SVG Repo, CC BY; credited in Help > Credits as the
+  licence asks: author, licence link, changes = recoloured). Kept as-is in
+  frontend/qt/art/nes-controller.svg; ControllerMap.qml draws its 14 paths
+  with QtQuick.Shapes (PathSvg, odd-even fill, theme colour), the numbers
+  pre-scaled by 420/113 (all commands absolute) so curves stay smooth (a
+  scaled Shape tessellates coarsely; CurveRenderer is 6.6+). Box positions come
+  from the SVG's coordinates. Leader lines stay above the drawing (below, they
+  vanished inside the outline with the software renderer).
+- M13 follow-up (user's visual requests):
+  - Settings say less: short labels, explanations moved to tooltips; Controls
+    is ControllerMap.qml, an original neutral drawing of a classic pad (not
+    Nintendo's design) with each button's binding in a box joined to it
+    (Keyboard/Gamepad tabs, × clears, "All buttons" shows the full list);
+    pad buttons get short names (pad_button_short). Property names in a
+    Control must not collide with Control's own (left/right/... are FINAL).
+  - Icon: frontend/qt/icons/nemu.png (window icon, a QML module resource) and
+    nemu.ico (the .exe, via nemu.rc on Windows), both made by
+    tools/make_icon.py from any square PNG; the current one is a stand-in "N".
+  - Unlock card (AchievementCard.qml): badge, title, description, points, top
+    right for 5 s, queued; Achievements::unlocked(...) replaces the toast.
+    QML's images go through CachingNetworkFactory (network_cache.h): a disk
+    cache in <data>/cache/network, PreferCache, so badges load once.
+  - Screenshots page (screenshots.*, ScreenshotsPage.qml): every PNG/BMP under
+    <data>/screenshots/, newest first, any system; viewer with Copy (clipboard),
+    Show in folder, Delete (only inside the screenshots folder). The window
+    shows Library | Screenshots tabs whenever no game runs.
+  - Achievements in the library: schema 4 table ra_achievements (each game's
+    list as last seen in play: badges, unlocked, unlock time), kept by the
+    Backend on every progress change; rows show the 5 newest badges + "+n";
+    right-click "Achievements..." opens the stored list (no game, offline).
 - M13 stages 2-4:
   - Names and box art (frontend/qt/metadata.*): libretro-database's No-Intro DAT
     per system (raw.githubusercontent.com/libretro/libretro-database/master/
@@ -554,7 +591,8 @@ Diagnostic: run `nestest_runner` directly; a stale build usually crashes at once
 ## Build / test
     # Windows, the Qt shell:
     #   cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
-    #   cmake --build build --config Release ;  build\frontend\qt\Release\nemu-qt.exe
+    #   cmake --build build --config Release --parallel ;  build\frontend\qt\Release\nemu-qt.exe
+    #   (--parallel: projects at once; /MP: files at once (MSVC + VS generator). NEMU_BUILD_TESTS=OFF: no tests.)
     #   (building only --target nemu_qt leaves qt_shell_test unbuilt: ctest says "Not Run")
     # Windows / any generator (primary). To also build the SDL program:
     #   cmake -B build -DNEMU_BUILD_FRONTEND=ON   (downloads+builds SDL2 unless it is installed)

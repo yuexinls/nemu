@@ -8,7 +8,7 @@
 # top-level CMakeLists.txt with -DNEMU_BUILD_QT=ON; needs Qt 6.4 or newer and SDL2
 # (sound and gamepads), which the top level has already found as nemu_sdl_io.
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network)  # (+ the QtQuick.Shapes QML module, part of Qt Quick)
 qt_standard_project_setup()
 
 # rcheevos (RetroAchievements' client library, MIT), pinned to a release. Set
@@ -46,20 +46,27 @@ qt_add_qml_module(nemu_qt_ui
   RESOURCE_PREFIX /qt/qml
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nemu
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
-  QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
+  RESOURCES icons/nemu.png
+  QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml ControllerMap.qml AchievementCard.qml ScreenshotsPage.qml CreditsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
-          metadata.h metadata.cpp achievements.h achievements.cpp)
+          metadata.h metadata.cpp achievements.h achievements.cpp network_cache.h
+          screenshots.h screenshots.cpp)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network rcheevos)
 
 qt_add_executable(nemu_qt main.cpp)
+if(WIN32)
+  target_sources(nemu_qt PRIVATE nemu.rc)  # the .exe's icon (icons/nemu.ico, from tools/make_icon.py)
+endif()
 set_target_properties(nemu_qt PROPERTIES OUTPUT_NAME nemu-qt WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
 target_link_libraries(nemu_qt PRIVATE nemu_qt_ui nemu_qt_uiplugin)
 
 # Headless test of the whole window (offscreen platform, software renderer).
-find_package(Qt6 6.4 QUIET COMPONENTS Test)
-if(TARGET Qt6::Test)
+if(NEMU_BUILD_TESTS)
+  find_package(Qt6 6.4 QUIET COMPONENTS Test)
+endif()
+if(NEMU_BUILD_TESTS AND TARGET Qt6::Test)
   qt_add_executable(qt_shell_test tests/qt_shell_test.cpp)
   target_link_libraries(qt_shell_test PRIVATE nemu_qt_ui nemu_qt_uiplugin Qt6::Test)
   # qt_add_executable makes a GUI program (no console) on Windows and a bundle on

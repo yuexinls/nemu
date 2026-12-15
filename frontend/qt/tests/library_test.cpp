@@ -332,6 +332,33 @@ int main(int argc, char** argv) {
     CHECK(lib.addCheat("abc", "SXIOPO", "lives") > 0 && lib.cheats("abc").size() == 1);
   }
 
+  {  // Achievements as last seen: counts and the newest badges in the list; the full list kept.
+    const QString data4 = tmp.filePath("data4"), dir4 = tmp.filePath("games4");
+    CHECK(write(dir4 + "/Game (USA).nes", nes_rom('G')));
+    Library lib(registry, data4);
+    CHECK(lib.open());
+    GameListModel model(&lib);
+    lib.addFolder(dir4);
+    lib.waitForScan();
+    const QString hash = sha1_after_header(nes_rom('G'));
+    QVariantList list;
+    for (int i = 1; i <= 8; ++i)
+      list << QVariantMap{{"id", 100 + i}, {"title", "Ach " + QString::number(i)}, {"description", "d"}, {"points", 5},
+                          {"unlocked", i <= 7}, {"unlockTime", i <= 7 ? 1000 + i : 0},
+                          {"badgeUnlocked", "http://b/" + QString::number(i) + ".png"},
+                          {"badgeLocked", "http://b/" + QString::number(i) + "_lock.png"}};
+    lib.storeAchievements(hash, list);
+    CHECK(model.data(model.index(0), GameListModel::AchTotalRole).toInt() == 8);
+    CHECK(model.data(model.index(0), GameListModel::AchUnlockedRole).toInt() == 7);
+    const QStringList badges = model.data(model.index(0), GameListModel::AchBadgesRole).toStringList();
+    CHECK(badges.size() == Library::kBadgePreview && badges.first() == "http://b/7.png");  // newest first
+    const QVariantList stored = lib.storedAchievements(hash);
+    CHECK(stored.size() == 8 && stored.first().toMap().value("title") == "Ach 7");
+    CHECK(stored.last().toMap().value("badge") == "http://b/8_lock.png" && !stored.last().toMap().value("unlocked").toBool());
+    lib.storeAchievements(hash, list.mid(0, 2));  // replaced, not added to
+    CHECK(lib.storedAchievements(hash).size() == 2);
+  }
+
   {  // A scan running when the library goes away is cancelled cleanly.
     Library lib(registry, data);
     CHECK(lib.open());

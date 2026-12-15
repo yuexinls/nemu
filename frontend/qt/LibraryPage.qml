@@ -24,6 +24,7 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
     signal addFolderRequested()
     signal manageFoldersRequested()
     signal modsRequested(string hash, string title)
+    signal achievementsRequested(string hash, string title)
 
     function focusList() { list.forceActiveFocus() }
     function focusSearch() { search.forceActiveFocus(); search.selectAll() }
@@ -135,6 +136,9 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                 required property bool hidden
                 required property string snapshot
                 required property string boxart
+                required property int achTotal
+                required property int achUnlocked
+                required property var achBadges
                 readonly property string picture: boxart !== "" ? boxart : snapshot
 
                 width: ListView.view.width
@@ -215,6 +219,34 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
                             opacity: 0.65
                             font.pixelSize: 12
                         }
+                        Row {  // the latest achievements earned, then how many more
+                            objectName: "achievementBadges"
+                            visible: row.achTotal > 0
+                            spacing: 4
+                            Repeater {
+                                model: row.achBadges
+                                delegate: Image {
+                                    required property string modelData
+                                    width: 22
+                                    height: 22
+                                    source: modelData
+                                    asynchronous: true
+                                    fillMode: Image.PreserveAspectFit
+                                }
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                readonly property int more: row.achUnlocked - row.achBadges.length
+                                visible: more > 0 || row.achUnlocked === 0
+                                text: row.achUnlocked === 0 ? qsTr("0 of %1 achievements").arg(row.achTotal) : "+" + more
+                                opacity: 0.65
+                                font.pixelSize: 12
+                            }
+                            HoverHandler { id: badgesHover }
+                            ToolTip.visible: badgesHover.hovered
+                            ToolTip.delay: 400
+                            ToolTip.text: qsTr("%1 of %2 achievements").arg(row.achUnlocked).arg(row.achTotal)
+                        }
                     }
                     ColumnLayout {
                         Layout.preferredWidth: 190
@@ -276,6 +308,11 @@ Pane {  // (a Pane, not an Item: the style's page background, not the game's bla
         MenuItem {
             text: page.menuGame.hidden ? qsTr("Show in the library") : qsTr("Hide from the library")
             onTriggered: page.library.setHidden(page.menuGame.hash, !page.menuGame.hidden)
+        }
+        MenuItem {
+            text: qsTr("Achievements...")
+            enabled: (page.menuGame.achTotal || 0) > 0
+            onTriggered: page.achievementsRequested(page.menuGame.hash, page.menuGame.title)
         }
         MenuItem {
             text: qsTr("Mods...")

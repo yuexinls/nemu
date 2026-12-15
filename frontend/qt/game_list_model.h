@@ -34,7 +34,7 @@ class GameListModel : public QAbstractListModel {
   enum Role {
     HashRole = Qt::UserRole + 1, TitleRole, TagsRole, SystemRole, SystemNameRole, PathRole, SecondsRole,
     PlayedTextRole, LastPlayedRole, LastPlayedTextRole, FavoriteRole, HiddenRole, SnapshotRole, BoxartRole,
-    DbNameRole
+    DbNameRole, AchTotalRole, AchUnlockedRole, AchBadgesRole
   };
 
   explicit GameListModel(Library* library, QObject* parent = nullptr);

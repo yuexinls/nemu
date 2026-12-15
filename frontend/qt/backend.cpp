@@ -222,6 +222,13 @@ void Backend::setLibrary(Library* library) {
 
 void Backend::setAchievements(Achievements* achievements) {
   achievements_ = achievements;
+  // Keep each game's list in the library (the library shows it with no game running).
+  auto keep = [this] {
+    if (achievements_ && achievements_->gameActive() && library_ && !game_hash_.isEmpty())
+      library_->storeAchievements(game_hash_, achievements_->achievementList());
+  };
+  connect(achievements, &Achievements::progressChanged, this, keep);
+  connect(achievements, &Achievements::gameChanged, this, keep);
   // (Set once, before any game: the emulation thread calls it after every frame.)
   session_.each_frame = [a = achievements](Console& c) { a->doFrame(c); };
 }
@@ -330,6 +337,13 @@ QString Backend::buttonsText(int role) const {
   QStringList names;
   if (role > 0 && role < static_cast<int>(Role::Count_))
     for (PadButton b : bindings().buttons[static_cast<size_t>(role)]) names << QString::fromUtf8(pad_button_label(b));
+  return names.join(", ");
+}
+
+QString Backend::buttonsShortText(int role) const {
+  QStringList names;
+  if (role > 0 && role < static_cast<int>(Role::Count_))
+    for (PadButton b : bindings().buttons[static_cast<size_t>(role)]) names << QString::fromUtf8(pad_button_short(b));
   return names.join(", ");
 }
 

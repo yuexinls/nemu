@@ -96,7 +96,9 @@ class Achievements : public QObject {
   void progressChanged();
   void tokenChanged();               // save token() (logged in or out)
   void loginFailed(const QString& why);
-  void message(const QString& text);  // unlocks and news, for a toast
+  void message(const QString& text);  // news, for a toast
+  // An achievement was earned (for the unlock card; badge: an image URL).
+  void unlocked(const QString& title, const QString& description, int points, const QString& badge);
 
  private:
   struct Region {

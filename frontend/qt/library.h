@@ -42,6 +42,8 @@ struct LibraryGame {
   QString boxart;       // file of its box art, or empty
   int boxart_state = 0; // 0 not looked for, 1 have it, 2 none found
   qint64 boxart_time = 0;  // ms: when box art was got or last looked for
+  int ach_total = 0, ach_unlocked = 0;  // RetroAchievements, as last seen in play
+  QStringList ach_badges;               // badge URLs of the latest earned (up to kBadgePreview)
 };
 
 // The game library: folders of games, identified by content hash, with play
@@ -123,6 +125,12 @@ class Library : public QObject {
   Q_INVOKABLE void setModEnabled(qint64 id, bool on);
   Q_INVOKABLE void moveMod(qint64 id, int delta);  // -1 earlier, +1 later
   Q_INVOKABLE void removeMod(qint64 id);           // and deletes Nemu's copy
+
+  // RetroAchievements' list for a game as last seen in play (Achievements::
+  // achievementList()'s form), so the library shows it with no game running.
+  static constexpr int kBadgePreview = 5;
+  void storeAchievements(const QString& hash, const QVariantList& list);
+  Q_INVOKABLE QVariantList storedAchievements(const QString& hash) const;
   void noteSnapshot(const QString& hash);  // a new snapshot was written: the list shows it
 
   // Hash and system of a game file's contents (any thread).

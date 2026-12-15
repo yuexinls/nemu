@@ -41,25 +41,19 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 8
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            text: qsTr("Game Genie codes (6 or 8 letters, like SXIOPO), or address:value in hex for RAM (like 0075:09). Several codes in one entry: separate them with +.")
-        }
         RowLayout {
             Layout.fillWidth: true
             TextField {
                 id: code
                 objectName: "cheatCode"
                 Layout.fillWidth: true
-                placeholderText: qsTr("Code")
+                placeholderText: qsTr("SXIOPO  or  0075:09")
                 onAccepted: dialog.add()
             }
             TextField {
                 id: name
                 Layout.preferredWidth: 200
-                placeholderText: qsTr("What it does (optional)")
+                placeholderText: qsTr("Name (optional)")
                 onAccepted: dialog.add()
             }
             Button { text: qsTr("Add"); enabled: code.text.trim() !== ""; onClicked: dialog.add() }
@@ -96,7 +90,7 @@ Dialog {
         Label {
             visible: dialog.cheats.length === 0
             opacity: 0.6
-            text: qsTr("No cheats for this game yet.")
+            text: qsTr("No cheats yet")
         }
     }
 }

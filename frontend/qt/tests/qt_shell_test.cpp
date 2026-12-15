@@ -11,6 +11,7 @@
 #include <QGuiApplication>
 #include <QDir>
 #include <QFile>
+#include <QIcon>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
@@ -31,6 +32,9 @@
 #include <QUrlQuery>
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
+#include "frontend/qt/screenshots.h"
+#include <QClipboard>
+#include <QGuiApplication>
 #include "frontend/qt/settings.h"
 #include "nes/core/nes.h"
 #include "frontend/qt/qt_keys.h"
@@ -155,12 +159,23 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   Achievements achievements;  // with a fake server that accepts one password
   achievements.setTransport([](const QString&, const QByteArray& post, const QString&, Achievements::Done done) {
     const QUrlQuery q(QString::fromUtf8(post));
-    const QByteArray body = q.queryItemValue("p") == "secret"
-        ? R"({"Success":true,"User":"Tester","DisplayName":"Tester","Token":"T","Score":1,"SoftcoreScore":42,"Messages":0,"Permissions":1,"AccountType":"Registered"})"
-        : R"({"Success":false,"Error":"Unknown request"})";
+    const QString r = q.queryItemValue("r");
+    QByteArray body = R"({"Success":true})";
+    if (r == "login2")
+      body = q.queryItemValue("p") == "secret"
+          ? R"({"Success":true,"User":"Tester","DisplayName":"Tester","Token":"T","Score":1,"SoftcoreScore":42,"Messages":0,"Permissions":1,"AccountType":"Registered"})"
+          : R"({"Success":false,"Error":"Invalid User/Password combination. Please try again."})";
+    else if (r == "achievementsets")
+      body = R"({"Success":true,"GameId":9,"Title":"Nestest","ConsoleId":7,"ImageIconUrl":"http://s/i.png","RichPresenceGameId":9,"RichPresencePatch":"","Sets":[{"AchievementSetId":1,"GameId":9,"Title":null,"Type":"core","ImageIconUrl":"http://s/i.png","Achievements":[)"
+             R"({"ID":1,"Title":"One","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00001","Created":1,"Modified":1},)"
+             R"({"ID":2,"Title":"Two","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00002","Created":1,"Modified":1})"
+             R"(],"Leaderboards":[]}]})";
+    else if (r == "startsession")
+      body = R"({"Success":true,"Unlocks":[{"ID":2,"When":1700000000}],"HardcoreUnlocks":[],"ServerNow":1700000100})";
     QMetaObject::invokeMethod(qApp, [done, body] { done(200, body); }, Qt::QueuedConnection);
   });
   backend.setAchievements(&achievements);
+  ScreenshotModel screenshots(data);
 
   QQmlApplicationEngine engine;
   engine.addImportPath("qrc:/qt/qml");
@@ -168,7 +183,8 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
                                {"library", QVariant::fromValue(&library)},
                                {"games", QVariant::fromValue(&games)},
                                {"settings", QVariant::fromValue(&settings)},
-                               {"achievements", QVariant::fromValue(&achievements)}});
+                               {"achievements", QVariant::fromValue(&achievements)},
+                               {"screenshots", QVariant::fromValue(&screenshots)}});
   engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
   CHECK(engine.rootObjects().size() == 1);
   if (engine.rootObjects().isEmpty()) return;
@@ -235,6 +251,31 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
+  {  // the controls page draws the controller (its 14 paths) and its boxes
+    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 2);
+    auto* drawing = window->findChild<QQuickItem*>("controllerDrawing");
+    CHECK(drawing && wait_for([&] { return drawing->isVisible(); }));
+    window->resize(900, 720);
+    QTest::qWait(400);
+    window->grabWindow().save("/tmp/ctl_svg.png");
+    backend.startCapture(static_cast<int>(emu::Role::B), false);
+    QTest::qWait(200);
+    window->grabWindow().save("/tmp/ctl_svg_capture.png");
+    backend.cancelCapture();
+  }
+  {  // Credits: the drawing's author and licence
+    auto* credits = window->findChild<QObject*>("creditsDialog");
+    CHECK(credits != nullptr);
+    if (credits) {
+      QMetaObject::invokeMethod(credits, "open");
+      auto* line = window->findChild<QObject*>("controllerCredit");
+      CHECK(line && line->property("text").toString().contains("Alex Martynov") &&
+            line->property("text").toString().contains("CC BY"));
+      QTest::qWait(300);
+      window->grabWindow().save("/tmp/credits.png");
+      QMetaObject::invokeMethod(credits, "close");
+    }
+  }
   const int A = static_cast<int>(emu::Role::A), B = static_cast<int>(emu::Role::B), Y = static_cast<int>(emu::Role::Y);
   backend.startCapture(A, false);
   CHECK(backend.captureRole() == A && !backend.capturePad());
@@ -264,6 +305,21 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyPress(window, Qt::Key_K);  // and K plays as A
   CHECK(backend.input().held(0, emu::Role::A));
   QTest::keyRelease(window, Qt::Key_K);
+  // The unlock card: badge, title, points; then it goes.
+  CHECK(!QIcon(":/qt/qml/Nemu/icons/nemu.png").isNull());  // (the window icon resource)
+  {
+    QImage badge_img(64, 64, QImage::Format_RGB32);
+    badge_img.fill(QColor(200, 60, 60));
+    CHECK(badge_img.save(dir.filePath("badge.png")));
+    emit achievements.unlocked("First Steps", "Finish the first level without losing a life", 10,
+                               QUrl::fromLocalFile(dir.filePath("badge.png")).toString());
+    auto* card = window->findChild<QQuickItem*>("achievementCard");
+    CHECK(card && wait_for([&] { return card->opacity() > 0.99; }));
+    QTest::qWait(400);
+    window->grabWindow().save("/tmp/ach_card.png");
+    CHECK(card && wait_for([&] { return card->opacity() == 0; }, 8000));  // gone after a few seconds
+  }
+
   // RetroAchievements: signing in through the settings form.
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
   if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 4);
@@ -283,6 +339,11 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     window->grabWindow().save("/tmp/settings_ach_in.png");
   }
   QMetaObject::invokeMethod(settings_dialog_of(window), "close");
+  // Signed in: the game's achievements load (after a restart) and the library keeps their list.
+  backend.restartGame();
+  CHECK(wait_for([&] { return achievements.gameActive(); }, 8000));
+  CHECK(wait_for([&] { return library.storedAchievements(backend.gameHash()).size() == 2; }));
+  CHECK(achievements.unlockedCount() == 1);  // "Two", unlocked before (the server says)
 
   // Cheats: typed into the dialog, applied at once to the running game; a bad code is refused.
   CHECK(backend.checkCheat("SXIOPO").isEmpty() && !backend.checkCheat("HELLO").isEmpty());
@@ -356,6 +417,59 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(!backend.hasGame());
   CHECK(games.data(games.index(0), GameListModel::SecondsRole).toLongLong() >= first + 1);
 
+  // In the library: the row shows the earned badge(s); right-click > Achievements... opens the
+  // list as last seen, with no game running.
+  {
+    QVariantList many;
+    for (int i = 1; i <= 9; ++i) {
+      QImage b(32, 32, QImage::Format_RGB32);
+      b.fill(QColor::fromHsv(i * 36, 200, 220));
+      const QString file = dir.filePath("b" + QString::number(i) + ".png");
+      CHECK(b.save(file));
+      many << QVariantMap{{"id", i}, {"title", "Achievement " + QString::number(i)}, {"description", "Do thing " + QString::number(i)},
+                          {"points", 5 * i}, {"unlocked", i <= 8}, {"unlockTime", 100 + i},
+                          {"badgeUnlocked", QUrl::fromLocalFile(file).toString()}, {"badgeLocked", QUrl::fromLocalFile(file).toString()}};
+    }
+    library.storeAchievements(hash, many);
+    CHECK(games.data(games.index(0), GameListModel::AchUnlockedRole).toInt() == 8);
+    QTest::qWait(400);
+    window->grabWindow().save("/tmp/lib_badges.png");
+    QMetaObject::invokeMethod(window, "openAchievements", Q_ARG(QVariant, hash), Q_ARG(QVariant, "Nestest"));
+    auto* ad = window->findChild<QObject*>("achievementsDialog");
+    CHECK(ad && wait_for([&] { return ad->property("visible").toBool(); }));
+    CHECK(ad && !ad->property("live").toBool() && ad->property("items").toList().size() == 9);
+    CHECK(ad && ad->property("unlockedCount").toInt() == 8);
+    QTest::qWait(400);
+    window->grabWindow().save("/tmp/ach_dialog.png");
+    if (ad) QMetaObject::invokeMethod(ad, "close");
+  }
+
+  // The screenshots page: the F12 shot from earlier (and one more), newest first; copy; delete.
+  {
+    QImage other(256, 240, QImage::Format_RGB32);
+    other.fill(QColor(30, 90, 200));
+    QDir().mkpath(data + "/screenshots/nes");
+    QTest::qWait(1100);  // (a later modification time)
+    CHECK(other.save(data + "/screenshots/nes/Super Mario Bros. (World)_001.png"));
+    auto* tabs = window->findChild<QObject*>("pageTabs");
+    CHECK(tabs && tabs->property("visible").toBool());
+    tabs->setProperty("currentIndex", 1);
+    auto* grid = window->findChild<QQuickItem*>("screenshotGrid");
+    CHECK(grid && wait_for([&] { return grid->isVisible() && grid->property("count").toInt() == 2; }));
+    CHECK(screenshots.data(screenshots.index(0), ScreenshotModel::TitleRole).toString() == "Super Mario Bros.");
+    CHECK(screenshots.data(screenshots.index(0), ScreenshotModel::SystemRole).toString() == "NES");
+    CHECK(screenshots.data(screenshots.index(1), ScreenshotModel::TitleRole).toString() == "Nestest");
+    QTest::qWait(400);
+    window->grabWindow().save("/tmp/shots_page.png");
+    const QString newest = screenshots.data(screenshots.index(0), ScreenshotModel::PathRole).toString();
+    CHECK(screenshots.copyImage(newest));
+    CHECK(QGuiApplication::clipboard()->image().size() == QSize(256, 240));
+    CHECK(!screenshots.remove(dir.filePath("NES games/Nestest (World).nes")));  // only screenshots
+    CHECK(screenshots.remove(newest) && screenshots.count() == 1 && !QFile::exists(newest));
+    QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);  // Ctrl+F: back to the library's search
+    CHECK(wait_for([&] { return tabs->property("currentIndex").toInt() == 0; }));
+    QTest::keyClick(window, Qt::Key_Escape);
+  }
   // Ctrl+F, then typing filters the list.
   QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
   for (char c : {'z', 'z', 'z'}) QTest::keyClick(window, c);

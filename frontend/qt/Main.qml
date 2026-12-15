@@ -24,6 +24,7 @@ ApplicationWindow {
     property Settings settings: null
     property Metadata metadata: null
     property Achievements achievements: null
+    property ScreenshotModel screenshots: null
     property string libraryError: ""
     property bool startFullscreen: false
     property alias integerScale: view.integerScale
@@ -84,13 +85,18 @@ ApplicationWindow {
         toastBox.opacity = 1
         toastTimer.restart()
     }
+    function openAchievements(hash, title) {
+        achievementsDialog.hash = hash
+        achievementsDialog.gameTitle = title
+        achievementsDialog.open()
+    }
     function openMods(hash, title) {
         modsDialog.hash = hash
         modsDialog.gameTitle = title
         modsDialog.open()
     }
     function refocus() {
-        if (backend.hasGame || !libraryPage.visible) view.forceActiveFocus()
+        if (backend.hasGame || !libraryLoader.visible || !libraryPage.visible) view.forceActiveFocus()
         else libraryPage.focusList()
     }
 
@@ -185,6 +191,7 @@ ApplicationWindow {
             title: qsTr("&Help")
             onClosed: window.refocus()
             MenuItem { text: qsTr("&Controls..."); onTriggered: controlsDialog.open() }
+            MenuItem { text: qsTr("C&redits..."); onTriggered: creditsDialog.open() }
             MenuItem { text: qsTr("&About Nemu..."); onTriggered: aboutDialog.open() }
         }
     }
@@ -193,7 +200,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsDialog.open() }
     Shortcut { sequence: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onActivated: backend.closeGame() }
-    Shortcut { sequence: StandardKey.Find; enabled: libraryPage.visible; onActivated: libraryPage.focusSearch() }
+    Shortcut { sequence: StandardKey.Find; enabled: libraryLoader.visible; onActivated: libraryPage.focusSearchTab() }
     // The game's keys only while a game runs (in the library, 1-4 or R mean nothing).
     Shortcut { sequence: "F12"; enabled: backend.hasGame; onActivated: backend.screenshot() }
     Shortcut { sequence: "P"; enabled: backend.hasGame; onActivated: backend.paused = !backend.paused }
@@ -231,19 +238,43 @@ ApplicationWindow {
         anchors.fill: parent
         active: window.games !== null && window.library !== null
         visible: active && !window.backend.hasGame
-        sourceComponent: LibraryPage {
-            games: window.games
-            library: window.library
-            metadata: window.metadata
-            onPlay: (path) => window.backend.openFile(path)
-            onAddFolderRequested: folderDialog.open()
-            onManageFoldersRequested: foldersDialog.open()
-            onModsRequested: (hash, title) => window.openMods(hash, title)
+        sourceComponent: ColumnLayout {  // Library | Screenshots
+            property alias page: libPage
+            spacing: 0
+            TabBar {
+                id: pages
+                objectName: "pageTabs"
+                Layout.fillWidth: true
+                visible: window.screenshots !== null
+                TabButton { text: qsTr("Library") }
+                TabButton { text: qsTr("Screenshots") }
+            }
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: pages.currentIndex
+                LibraryPage {
+                    id: libPage
+                    games: window.games
+                    library: window.library
+                    metadata: window.metadata
+                    onPlay: (path) => window.backend.openFile(path)
+                    onAddFolderRequested: folderDialog.open()
+                    onManageFoldersRequested: foldersDialog.open()
+                    onModsRequested: (hash, title) => window.openMods(hash, title)
+                    onAchievementsRequested: (hash, title) => window.openAchievements(hash, title)
+                    function focusSearchTab() { pages.currentIndex = 0; focusSearch() }
+                }
+                Loader {
+                    active: window.screenshots !== null
+                    sourceComponent: ScreenshotsPage { shots: window.screenshots }
+                }
+            }
         }
     }
     // The library page's functions, or harmless stand-ins without a library.
-    readonly property var libraryPage: libraryLoader.item ? libraryLoader.item
-        : ({ visible: false, focusList: function() {}, focusSearch: function() {} })
+    readonly property var libraryPage: libraryLoader.item ? libraryLoader.item.page
+        : ({ visible: false, focusList: function() {}, focusSearch: function() {}, focusSearchTab: function() {} })
 
     Connections {
         target: window.backend
@@ -360,7 +391,10 @@ ApplicationWindow {
         id: achievementsLoader
         active: window.achievements !== null
         sourceComponent: AchievementsDialog {
+            objectName: "achievementsDialog"
             achievements: window.achievements
+            library: window.library
+            backend: window.backend
             parent: Overlay.overlay
             anchors.centerIn: parent
             width: Math.min(window.width - 40, 620)
@@ -368,11 +402,22 @@ ApplicationWindow {
             onClosed: window.refocus()
         }
     }
-    readonly property var achievementsDialog: achievementsLoader.item ? achievementsLoader.item : ({ open: function() {} })
+    readonly property var achievementsDialog: achievementsLoader.item ? achievementsLoader.item
+        : ({ open: function() {}, hash: "", gameTitle: "" })
     Connections {
         target: window.achievements
         ignoreUnknownSignals: true
         function onMessage(text) { window.toast(text) }
+        function onUnlocked(title, description, points, badge) { achievementCard.show(title, description, points, badge) }
+    }
+    AchievementCard {
+        id: achievementCard
+        objectName: "achievementCardHost"
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 16
+        width: Math.min(360, window.width - 32)
+        z: 10
     }
 
     FolderDialog {
@@ -393,12 +438,6 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             spacing: 8
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                opacity: 0.75
-                text: qsTr("Nemu looks for games in these folders and their subfolders. Removing a folder keeps the play time of its games.")
-            }
             Repeater {
                 model: window.library ? window.library.folders : []
                 delegate: RowLayout {
@@ -415,7 +454,7 @@ ApplicationWindow {
             Label {
                 visible: !window.library || window.library.folders.length === 0
                 opacity: 0.6
-                text: qsTr("No folders yet.")
+                text: qsTr("No folders yet")
             }
             Button { text: qsTr("Add a folder..."); onClicked: folderDialog.open() }
         }
@@ -453,6 +492,14 @@ ApplicationWindow {
         }
     }
 
+    CreditsDialog {
+        id: creditsDialog
+        objectName: "creditsDialog"
+        anchors.centerIn: parent
+        width: Math.min(window.width - 40, 560)
+        onClosed: window.refocus()
+    }
+
     Dialog {
         id: aboutDialog
         title: qsTr("About Nemu")
@@ -462,8 +509,7 @@ ApplicationWindow {
         onClosed: window.refocus()
         Label {
             text: qsTr("Nemu - an accuracy-first emulator for Nintendo consoles.\n" +
-                       "Licensed under the Mozilla Public License 2.0.\n\n" +
-                       "Thank you for being part of Nemu! 🩷")
+                       "Licensed under the Mozilla Public License 2.0.")
         }
     }
 }

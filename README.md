@@ -23,10 +23,16 @@ folder per nes-test-roms suite, with any `rom_singles` moved up into it.
 ## Play a game in the Qt shell (needs Qt 6.4+; SDL2 for sound and gamepads)
 ```
 cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
-cmake --build build --config Release
+cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 build\frontend\qt\Release\nemu-qt.exe [path\to\game.nes]
 ```
+Build speed: `--parallel` builds several projects at once, and each project
+compiles its files in parallel (/MP). A rebuild after changes only recompiles
+what changed: there is no need to delete `build\` (only when CMake options
+change in ways it cannot follow). `-DNEMU_BUILD_TESTS=OFF` skips the ~30 test
+programs for a build that is only for playing. The first build compiles SDL from
+source (~300 files); with SDL installed (vcpkg) CMake uses it instead.
 One window with menus (File, Emulation, View, Help). It opens on the **game
 library**: add the folders with your games (File > Add a game folder..., or the
 "Folders..." button) and Nemu lists them with a snapshot, the time played and
@@ -48,7 +54,12 @@ In a game, Emulation > Cheats... takes Game Genie codes (SXIOPO) or RAM codes
 (0075:09), Emulation > Mods... (or right-click in the library) applies IPS/BPS
 patches in order, and Emulation > Achievements... lists RetroAchievements once
 you sign in under Settings > Achievements (softcore; achievements are off while
-mods are on).
+mods are on). Earned achievements appear as a card with their badge, and in
+the library row of their game. The Screenshots tab (next to Library) shows
+every screenshot; click one to copy it, open its folder or delete it.
+
+To use your own application icon: `python tools/make_icon.py your_icon.png`
+(a square PNG, 256x256 or more), then rebuild.
 
 The keys are those of the table below, except that Esc only leaves fullscreen
 and Ctrl+Q quits. File > Settings... (Ctrl+,) changes the picture (whole-pixel
@@ -64,7 +75,7 @@ those as "Not Run".)
 ## Play a game in the SDL program (needs SDL2)
 ```
 cmake -B build -DNEMU_BUILD_FRONTEND=ON
-cmake --build build --config Release --target nemu
+cmake --build build --config Release --parallel --target nemu
 build\Release\nemu.exe path\to\game.nes        (or drop a .nes file on the window)
 ```
 The first configure downloads and builds SDL2 unless it is already installed

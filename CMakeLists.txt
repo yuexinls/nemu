@@ -15,6 +15,14 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(EMU_SANITIZE "Build with AddressSanitizer + UBSan" OFF)
+option(NEMU_BUILD_TESTS "Build the tests (off: only the libraries and programs, a quicker build)" ON)
+
+# Build speed with Visual Studio: each project compiles its files in parallel
+# (/MP; SDL's ~300 files included, as it is added below). For the projects in
+# parallel too: cmake --build build --config Release --parallel
+if(MSVC AND CMAKE_GENERATOR MATCHES "Visual Studio")
+  add_compile_options(/MP)
+endif()
 
 add_library(emu_warnings INTERFACE)
 if(MSVC)
@@ -56,6 +64,7 @@ endif()
 
 # ---- tests ----
 enable_testing()
+if(NEMU_BUILD_TESTS)
 set(NES_ROMS ${CMAKE_CURRENT_SOURCE_DIR}/nes/tests/roms)
 
 add_executable(nestest_runner nes/tests/nestest_runner.cpp)
@@ -206,6 +215,7 @@ if(NEMU_HOLYMAPPEREL_ROMS)
 else()
   message(STATUS "Holy Mapperel ROMs not found in ${NEMU_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
 endif()
+endif()  # NEMU_BUILD_TESTS
 
 # ---- the desktop programs (opt-in) ---------------------------------------------
 #   cmake -B build -DNEMU_BUILD_FRONTEND=ON            # SDL program; uses an installed SDL2 (e.g. vcpkg), else downloads SDL2
@@ -246,9 +256,11 @@ if(NEMU_BUILD_FRONTEND OR NEMU_BUILD_QT)
   add_library(nemu_sdl_io STATIC frontend/sdl/sdl_audio.cpp frontend/sdl/sdl_gamepads.cpp)
   target_link_libraries(nemu_sdl_io PUBLIC frontend_lib ${NEMU_SDL_TARGET})
 
-  add_executable(sdl_io_test frontend/tests/sdl_io_test.cpp)
-  target_link_libraries(sdl_io_test PRIVATE nemu_sdl_io)
-  add_test(NAME sdl_io_test COMMAND sdl_io_test)
+  if(NEMU_BUILD_TESTS)
+    add_executable(sdl_io_test frontend/tests/sdl_io_test.cpp)
+    target_link_libraries(sdl_io_test PRIVATE nemu_sdl_io)
+    add_test(NAME sdl_io_test COMMAND sdl_io_test)
+  endif()
 
   if(NEMU_BUILD_FRONTEND)
     add_executable(nemu frontend/sdl/main.cpp frontend/sdl/sdl_platform.cpp)

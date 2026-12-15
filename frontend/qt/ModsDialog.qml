@@ -36,12 +36,6 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 8
-        Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            text: qsTr("Patches (.ips, .bps) are applied from top to bottom each time the game starts. A patch named after the game and lying beside it is applied first, as before.")
-        }
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -63,7 +57,7 @@ Dialog {
                 ToolButton { text: "×"; onClicked: dialog.library.removeMod(modelData.id) }
             }
         }
-        Label { visible: dialog.mods.length === 0; opacity: 0.6; text: qsTr("No mods for this game yet.") }
+        Label { visible: dialog.mods.length === 0; opacity: 0.6; text: qsTr("No mods yet") }
         Label { id: error; visible: text !== ""; color: "#d04040"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
             Button { text: qsTr("Add a patch..."); onClicked: patchDialog.open() }
@@ -71,7 +65,7 @@ Dialog {
             Button {
                 visible: dialog.running && dialog.changed
                 highlighted: true
-                text: qsTr("Restart the game with these mods")
+                text: qsTr("Restart to apply")
                 onClicked: { dialog.backend.restartGame(); dialog.changed = false; dialog.close() }
             }
         }

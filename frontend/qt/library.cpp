@@ -27,7 +27,7 @@ namespace emu::frontend {
 
 namespace {
 
-constexpr int kSchemaVersion = 3;
+constexpr int kSchemaVersion = 4;
 constexpr qint64 kMaxGameBytes = 1024ll * 1024 * 1024;  // nothing a supported system runs is near this
 
 qint64 now_s() { return QDateTime::currentSecsSinceEpoch(); }
@@ -110,6 +110,19 @@ bool Library::open(QString* error) {
         "file TEXT NOT NULL, enabled INTEGER DEFAULT 1, position INTEGER DEFAULT 0)",
         "PRAGMA user_version = 3"};
     for (const char* sql : v3)
+      if (!q.exec(sql)) {
+        if (error) *error = "Cannot update the game library: " + q.lastError().text();
+        db.close();
+        return false;
+      }
+  }
+  if (version < 4) {  // achievements seen per game, for the library (RetroAchievements' list, kept)
+    const char* v4[] = {
+        "CREATE TABLE IF NOT EXISTS ra_achievements (hash TEXT NOT NULL, id INTEGER NOT NULL, title TEXT, "
+        "description TEXT, points INTEGER, badge_unlocked TEXT, badge_locked TEXT, unlocked INTEGER, "
+        "unlock_time INTEGER, position INTEGER, PRIMARY KEY(hash, id))",
+        "PRAGMA user_version = 4"};
+    for (const char* sql : v4)
       if (!q.exec(sql)) {
         if (error) *error = "Cannot update the game library: " + q.lastError().text();
         db.close();
@@ -332,6 +345,17 @@ QVector<LibraryGame> Library::games() const {
   QSqlQuery s(db);
   s.exec("SELECT hash, SUM(seconds), MAX(started + seconds) FROM sessions WHERE seconds > 0 GROUP BY hash");
   while (s.next()) played.insert(s.value(0).toString(), {s.value(1).toLongLong(), s.value(2).toLongLong()});
+  // Achievements: counts, and the badges of the latest earned (kBadgePreview per game).
+  QHash<QString, QPair<int, int>> ach;  // hash -> (total, unlocked)
+  QHash<QString, QStringList> badges;
+  QSqlQuery a(db);
+  a.exec("SELECT hash, COUNT(*), SUM(unlocked) FROM ra_achievements GROUP BY hash");
+  while (a.next()) ach.insert(a.value(0).toString(), {a.value(1).toInt(), a.value(2).toInt()});
+  a.exec("SELECT hash, badge_unlocked FROM ra_achievements WHERE unlocked = 1 ORDER BY unlock_time DESC, position");
+  while (a.next()) {
+    QStringList& list = badges[a.value(0).toString()];
+    if (list.size() < kBadgePreview) list << a.value(1).toString();
+  }
   QSqlQuery q(db);
   q.exec("SELECT g.hash, g.system, g.added, g.favorite, g.hidden, g.snapshot_time, MIN(f.path), "
          "g.db_name, g.boxart_state, g.boxart_time "
@@ -356,6 +380,10 @@ QVector<LibraryGame> Library::games() const {
         (g.db_name.isEmpty() ? QFileInfo(g.path).completeBaseName() : g.db_name).toStdString());
     g.title = QString::fromStdString(t.title);
     for (const std::string& tag : t.tags) g.tags << QString::fromStdString(tag);
+    const auto counts = ach.value(g.hash);
+    g.ach_total = counts.first;
+    g.ach_unlocked = counts.second;
+    g.ach_badges = badges.value(g.hash);
     const auto p = played.find(g.hash);
     if (p != played.end()) {
       g.seconds = p->first;
@@ -438,6 +466,57 @@ void Library::updateSession(qint64 session, qint64 seconds) {
   q.addBindValue(session);
   q.exec();
   emit gamesChanged();
+}
+
+// ---- achievements, as last seen -------------------------------------------------
+
+void Library::storeAchievements(const QString& hash, const QVariantList& list) {
+  if (!open_ || hash.isEmpty()) return;
+  QSqlDatabase db = QSqlDatabase::database(connection_);
+  db.transaction();
+  QSqlQuery q(db);
+  q.prepare("DELETE FROM ra_achievements WHERE hash = ?");
+  q.addBindValue(hash);
+  q.exec();
+  q.prepare("INSERT INTO ra_achievements VALUES(?,?,?,?,?,?,?,?,?,?)");
+  int position = 0;
+  for (const QVariant& v : list) {
+    const QVariantMap m = v.toMap();
+    q.addBindValue(hash);
+    q.addBindValue(m.value("id"));
+    q.addBindValue(m.value("title").toString());
+    q.addBindValue(m.value("description").toString());
+    q.addBindValue(m.value("points").toInt());
+    q.addBindValue(m.value("badgeUnlocked").toString());
+    q.addBindValue(m.value("badgeLocked").toString());
+    q.addBindValue(m.value("unlocked").toBool() ? 1 : 0);
+    q.addBindValue(m.value("unlockTime").toLongLong());
+    q.addBindValue(position++);
+    q.exec();
+  }
+  db.commit();
+  emit gamesChanged();
+}
+
+QVariantList Library::storedAchievements(const QString& hash) const {
+  QVariantList out;
+  QSqlQuery q(QSqlDatabase::database(connection_));
+  q.prepare("SELECT id, title, description, points, badge_unlocked, badge_locked, unlocked, unlock_time "
+            "FROM ra_achievements WHERE hash = ? ORDER BY unlocked DESC, unlock_time DESC, position");
+  q.addBindValue(hash);
+  q.exec();
+  while (q.next()) {
+    const bool unlocked = q.value(6).toBool();
+    out << QVariantMap{{"id", q.value(0)},
+                       {"title", q.value(1)},
+                       {"description", q.value(2)},
+                       {"points", q.value(3)},
+                       {"badge", unlocked ? q.value(4) : q.value(5)},
+                       {"unlocked", unlocked},
+                       {"unlockTime", q.value(7)},
+                       {"progress", QString()}};
+  }
+  return out;
 }
 
 // ---- cheats and mods -----------------------------------------------------------

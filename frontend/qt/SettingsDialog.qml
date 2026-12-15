@@ -46,17 +46,17 @@ Dialog {
             ColumnLayout {  // Video
                 spacing: 6
                 CheckBox {
-                    text: qsTr("Scale by whole pixels (sharpest; may leave borders)")
+                    text: qsTr("Whole-pixel scaling")
                     checked: dialog.view.integerScale
                     onToggled: dialog.view.integerScale = checked
                 }
                 CheckBox {
-                    text: qsTr("TV pixel shape (the NES drew slightly wide pixels, 8:7)")
+                    text: qsTr("TV pixel shape (8:7)")
                     checked: dialog.view.tvShape
                     onToggled: dialog.view.tvShape = checked
                 }
                 CheckBox {
-                    text: qsTr("Smooth pixels (softer when not scaling by whole pixels)")
+                    text: qsTr("Smooth pixels")
                     checked: dialog.view.smoothPixels
                     onToggled: dialog.view.smoothPixels = checked
                 }
@@ -80,80 +80,77 @@ Dialog {
                     Label { text: Math.round(volume.value) + " %"; Layout.preferredWidth: 50 }
                 }
                 CheckBox {
-                    text: qsTr("Mute (M)")
+                    text: qsTr("Mute")
                     checked: dialog.backend.muted
                     onToggled: dialog.backend.muted = checked
-                }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    opacity: 0.65
-                    text: qsTr("The NES mixes its music and sound effects in one signal, so there is one volume.")
                 }
                 Item { Layout.fillHeight: true }
             }
 
             ColumnLayout {  // Controls
-                spacing: 6
-                Label {
+                spacing: 8
+                RowLayout {
                     Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    opacity: 0.7
-                    text: qsTr("Click a cell, then press a key or a gamepad button to add it (Esc cancels; × clears). Nemu's own keys (Tab, P, R, M, 1-4, F5, F8, F11, F12) cannot be used. The NES uses Up, Down, Left, Right, A, B, Start and Select. Gamepads also accept their triggers as L2 and R2.")
+                    TabBar {
+                        id: device
+                        objectName: "deviceTabs"
+                        TabButton { text: qsTr("Keyboard"); width: implicitWidth + 20 }
+                        TabButton { text: qsTr("Gamepad"); width: implicitWidth + 20 }
+                        onCurrentIndexChanged: dialog.backend.cancelCapture()
+                    }
+                    Item { Layout.fillWidth: true }
+                    ToolButton { id: allButtons; objectName: "allButtons"; text: qsTr("All buttons"); checkable: true }
+                }
+                ControllerMap {
+                    objectName: "controllerMap"
+                    visible: !allButtons.checked
+                    Layout.alignment: Qt.AlignHCenter
+                    backend: dialog.backend
+                    pad: device.currentIndex === 1
                 }
                 ListView {
                     id: roles
+                    visible: allButtons.checked
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 360
+                    Layout.preferredHeight: 336
                     clip: true
                     model: dialog.backend.bindableRoles()
                     ScrollBar.vertical: ScrollBar {}
-                    header: RowLayout {
-                        width: roles.width
-                        Label { text: qsTr("Button"); font.bold: true; Layout.preferredWidth: 80 }
-                        Label { text: qsTr("Keyboard"); font.bold: true; Layout.fillWidth: true }
-                        Label { text: qsTr("Gamepad"); font.bold: true; Layout.fillWidth: true }
-                    }
                     delegate: RowLayout {
                         id: roleRow
                         required property var modelData
                         readonly property int role: modelData.role
+                        readonly property bool pad: device.currentIndex === 1
+                        readonly property bool capturing: dialog.backend.captureRole === role && dialog.backend.capturePad === pad
                         width: roles.width
                         Label { text: roleRow.modelData.label; Layout.preferredWidth: 80 }
-                        component Cell: RowLayout {
-                            id: cell
-                            property bool pad
+                        Button {
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            spacing: 2
-                            Button {
-                                Layout.fillWidth: true
-                                readonly property bool capturing: dialog.backend.captureRole === roleRow.role && dialog.backend.capturePad === cell.pad
-                                highlighted: capturing
-                                text: {
-                                    dialog.backend.bindingsRevision  // (re-read after every change)
-                                    if (capturing) return cell.pad ? qsTr("Press a gamepad button...") : qsTr("Press a key...")
-                                    const t = cell.pad ? dialog.backend.buttonsText(roleRow.role) : dialog.backend.keysText(roleRow.role)
-                                    return t === "" ? "—" : t
-                                }
-                                onClicked: capturing ? dialog.backend.cancelCapture() : dialog.backend.startCapture(roleRow.role, cell.pad)
+                            highlighted: roleRow.capturing
+                            text: {
+                                dialog.backend.bindingsRevision
+                                if (roleRow.capturing) return "\u2026"
+                                const t = roleRow.pad ? dialog.backend.buttonsText(roleRow.role) : dialog.backend.keysText(roleRow.role)
+                                return t === "" ? "\u2014" : t
                             }
-                            ToolButton {
-                                text: "×"
-                                focusPolicy: Qt.NoFocus
-                                onClicked: dialog.backend.clearBinding(roleRow.role, cell.pad)
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 600
-                                ToolTip.text: qsTr("Clear")
-                            }
+                            onClicked: roleRow.capturing ? dialog.backend.cancelCapture() : dialog.backend.startCapture(roleRow.role, roleRow.pad)
                         }
-                        Cell { pad: false }
-                        Cell { pad: true }
+                        ToolButton {
+                            text: "\u00d7"
+                            focusPolicy: Qt.NoFocus
+                            onClicked: dialog.backend.clearBinding(roleRow.role, roleRow.pad)
+                        }
                     }
                 }
+                Label {  // what to do now (only while waiting)
+                    Layout.alignment: Qt.AlignHCenter
+                    opacity: dialog.backend.captureRole >= 0 ? 0.75 : 0
+                    text: dialog.backend.capturePad ? qsTr("Press a gamepad button  \u00b7  Esc cancels")
+                                                    : qsTr("Press a key  \u00b7  Esc cancels")
+                }
                 Button {
-                    text: qsTr("Restore the default controls")
+                    text: qsTr("Restore defaults")
                     onClicked: dialog.backend.resetBindings()
                 }
             }
@@ -162,15 +159,12 @@ Dialog {
                 spacing: 6
                 CheckBox {
                     enabled: dialog.metadata !== null
-                    text: qsTr("Download game names and box art from libretro")
+                    text: qsTr("Download names and box art")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("From libretro's game database and thumbnails")
                     checked: dialog.metadata !== null && dialog.metadata.enabled
                     onToggled: dialog.metadata.enabled = checked
-                }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    opacity: 0.65
-                    text: qsTr("Nemu recognizes your games with libretro's game database (downloaded once per console) and fetches their box art from libretro's thumbnails. Only the names of games are sent.")
                 }
                 Item { Layout.fillHeight: true }
             }
@@ -178,12 +172,7 @@ Dialog {
             ColumnLayout {  // Achievements
                 spacing: 8
                 readonly property var ach: dialog.achievements
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    opacity: 0.7
-                    text: qsTr("RetroAchievements (retroachievements.org) adds achievements to many games. Nemu unlocks them in softcore mode: hardcore needs RetroAchievements to approve Nemu first. Your password goes to RetroAchievements only; Nemu keeps the sign-in token it gets back.")
-                }
+                Label { text: "RetroAchievements"; font.bold: true }
                 Label {
                     visible: parent.ach === null
                     text: qsTr("Not available in this build.")
@@ -220,8 +209,9 @@ Dialog {
                 ColumnLayout {
                     visible: parent.ach !== null && parent.ach.loggedIn
                     Label {
-                        text: parent.parent.ach ? qsTr("Signed in as %1 (%2 softcore points)").arg(parent.parent.ach.userName).arg(parent.parent.ach.score) : ""
+                        text: parent.parent.ach ? qsTr("%1  \u00b7  %2 points").arg(parent.parent.ach.userName).arg(parent.parent.ach.score) : ""
                     }
+                    Label { text: qsTr("Softcore"); opacity: 0.55; font.pixelSize: 11 }
                     Button { text: qsTr("Sign out"); onClicked: dialog.achievements.logout() }
                 }
                 Item { Layout.fillHeight: true }

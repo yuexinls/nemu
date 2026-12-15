@@ -76,12 +76,20 @@ struct AchievementsGlue {
     QString text;
     bool progress = false;
     switch (event->type) {
-      case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
-        text = QString("Achievement unlocked: %1 (%2 points)")
-                   .arg(QString::fromUtf8(event->achievement->title))
-                   .arg(event->achievement->points);
-        progress = true;
-        break;
+      case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: {
+        const QString title = QString::fromUtf8(event->achievement->title);
+        const QString description = QString::fromUtf8(event->achievement->description);
+        const int points = static_cast<int>(event->achievement->points);
+        const QString badge = event->achievement->badge_url ? QString::fromUtf8(event->achievement->badge_url) : QString();
+        QMetaObject::invokeMethod(
+            a,
+            [a, title, description, points, badge] {
+              a->updateProgress();
+              emit a->unlocked(title, description, points, badge);
+            },
+            Qt::QueuedConnection);
+        return;
+      }
       case RC_CLIENT_EVENT_GAME_COMPLETED:
         text = "Every achievement of this game is yours!";
         progress = true;
@@ -339,7 +347,10 @@ QVariantList Achievements::achievementList() const {
                          {"description", QString::fromUtf8(ach->description)},
                          {"points", ach->points},
                          {"unlocked", unlocked},
+                         {"unlockTime", static_cast<qint64>(ach->unlock_time)},
                          {"badge", badge ? QString::fromUtf8(badge) : QString()},
+                         {"badgeUnlocked", ach->badge_url ? QString::fromUtf8(ach->badge_url) : QString()},
+                         {"badgeLocked", ach->badge_locked_url ? QString::fromUtf8(ach->badge_locked_url) : QString()},
                          {"progress", QString::fromUtf8(ach->measured_progress)}};
     }
   rc_client_destroy_achievement_list(list);

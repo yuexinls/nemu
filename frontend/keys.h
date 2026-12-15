@@ -144,5 +144,6 @@ Key key_from_id(const std::string& id);  // Key::Unknown if none
 const char* pad_button_id(PadButton b);
 const char* pad_button_label(PadButton b);
 PadButton pad_button_from_id(const std::string& id);
+const char* pad_button_short(PadButton b);  // for small spaces: "South", "LB", "D\u2191"
 
 }  // namespace emu::frontend

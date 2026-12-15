@@ -98,6 +98,9 @@ QVariant GameListModel::data(const QModelIndex& index, int role) const {
       return url.toString();
     }
     case DbNameRole: return g.db_name;
+    case AchTotalRole: return g.ach_total;
+    case AchUnlockedRole: return g.ach_unlocked;
+    case AchBadgesRole: return g.ach_badges;
     default: return {};
   }
 }
@@ -107,7 +110,8 @@ QHash<int, QByteArray> GameListModel::roleNames() const {
           {SystemRole, "system"},       {SystemNameRole, "systemName"}, {PathRole, "path"},
           {SecondsRole, "seconds"},     {PlayedTextRole, "playedText"}, {LastPlayedRole, "lastPlayed"},
           {LastPlayedTextRole, "lastPlayedText"}, {FavoriteRole, "favorite"}, {HiddenRole, "hidden"},
-          {SnapshotRole, "snapshot"},  {BoxartRole, "boxart"},          {DbNameRole, "dbName"}};
+          {SnapshotRole, "snapshot"},  {BoxartRole, "boxart"},          {DbNameRole, "dbName"},
+          {AchTotalRole, "achTotal"},   {AchUnlockedRole, "achUnlocked"}, {AchBadgesRole, "achBadges"}};
 }
 
 QVariantMap GameListModel::get(int row) const {

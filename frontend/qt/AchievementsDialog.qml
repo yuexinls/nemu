@@ -15,14 +15,22 @@ Dialog {
     id: dialog
 
     required property Achievements achievements
+    property Library library: null
+    property Backend backend: null
+    // A game of the library ("" = the running game). Not running: its list as last seen.
+    property string hash: ""
+    property string gameTitle: ""
     property var items: []
+    readonly property bool live: hash === "" || (backend !== null && hash === backend.gameHash && achievements.gameActive)
+    readonly property int unlockedCount: items.filter(a => a.unlocked).length
 
-    function reload() { items = achievements.achievementList() }
+    function reload() { items = live ? achievements.achievementList() : (library ? library.storedAchievements(hash) : []) }
 
-    title: qsTr("Achievements")
+    title: gameTitle !== "" ? qsTr("Achievements · %1").arg(gameTitle) : qsTr("Achievements")
     modal: true
     standardButtons: Dialog.Close
     onOpened: reload()
+    onClosed: { hash = ""; gameTitle = "" }
     Connections {
         target: dialog.achievements
         function onProgressChanged() { if (dialog.visible) dialog.reload() }
@@ -33,9 +41,10 @@ Dialog {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: !dialog.achievements.loggedIn ? qsTr("Sign in to RetroAchievements in File > Settings > Achievements.")
+            text: !dialog.live ? qsTr("%1 of %2 unlocked").arg(dialog.unlockedCount).arg(dialog.items.length)
+                  : !dialog.achievements.loggedIn ? qsTr("Sign in: Settings › Achievements")
                   : dialog.achievements.gameStatus !== "" ? dialog.achievements.gameStatus
-                  : qsTr("%1 of %2 unlocked (softcore)").arg(dialog.achievements.unlockedCount).arg(dialog.achievements.totalCount)
+                  : qsTr("%1 of %2 unlocked").arg(dialog.achievements.unlockedCount).arg(dialog.achievements.totalCount)
         }
         ListView {
             Layout.fillWidth: true

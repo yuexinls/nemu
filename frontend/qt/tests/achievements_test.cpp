@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
   FakeServer server;
   Achievements a;
   a.setTransport([&](const QString& u, const QByteArray& p, const QString& t, Achievements::Done d) { server(u, p, t, d); });
-  QSignalSpy failed(&a, &Achievements::loginFailed), tokens(&a, &Achievements::tokenChanged), messages(&a, &Achievements::message);
+  QSignalSpy failed(&a, &Achievements::loginFailed), tokens(&a, &Achievements::tokenChanged), unlocks(&a, &Achievements::unlocked);
 
   // Sign-in: a wrong password, then the right one; the token is what is kept.
   a.login("Tester", "wrong");
@@ -132,11 +132,9 @@ int main(int argc, char** argv) {
     session.run_step();
   }
   CHECK(wait_for([&] { return server.award_for == "1001"; }));  // reported to the server
-  CHECK(wait_for([&] {
-    for (const auto& m : messages)
-      if (m.first().toString() == "Achievement unlocked: Fifty (10 points)") return true;
-    return false;
-  }));
+  CHECK(wait_for([&] { return unlocks.count() == 1; }));  // for the unlock card: title, description, points, badge
+  CHECK(unlocks.first().at(0).toString() == "Fifty" && unlocks.first().at(1).toString() == "RAM 10 is 90");
+  CHECK(unlocks.first().at(2).toInt() == 10 && unlocks.first().at(3).toString().endsWith("00001.png"));
   CHECK(wait_for([&] { return a.unlockedCount() == 1; }));
   list = a.achievementList();
   CHECK(list[0].toMap().value("title").toString() == "Fifty" && list[0].toMap().value("unlocked").toBool());  // unlocked first

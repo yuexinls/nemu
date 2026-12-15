@@ -9,6 +9,7 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
 #include <QQuickStyle>
@@ -23,6 +24,8 @@
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
 #include "frontend/qt/metadata.h"
+#include "frontend/qt/network_cache.h"
+#include "frontend/qt/screenshots.h"
 #include "frontend/qt/settings.h"
 #include "frontend/sdl/sdl_audio.h"
 #include "frontend/sdl/sdl_gamepads.h"
@@ -34,7 +37,8 @@ using emu::CoreRegistry;
 
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
-  QGuiApplication::setApplicationName("Nemu");  // (no organization: QStandardPaths would add a folder level)
+  QGuiApplication::setApplicationName("Nemu");
+  QGuiApplication::setWindowIcon(QIcon(":/qt/qml/Nemu/icons/nemu.png"));  // (the .exe's own icon: nemu.rc)  // (no organization: QStandardPaths would add a folder level)
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("Fusion");
 
   QCommandLineParser parser;
@@ -98,6 +102,7 @@ int main(int argc, char** argv) {
   QString library_error;
   const bool library_ok = library.open(&library_error);
   GameListModel games(library_ok ? &library : nullptr);
+  ScreenshotModel screenshots(data_dir);
   Metadata metadata(library_ok ? &library : nullptr, data_dir);
   metadata.setEnabled(settings.boolValue("library/downloadArt", true));
   if (library_ok) {
@@ -106,6 +111,8 @@ int main(int argc, char** argv) {
   }
 
   QQmlApplicationEngine engine;  // after the backend: destroyed before it
+  CachingNetworkFactory network(QDir(data_dir).filePath("cache/network"));  // (badges)
+  engine.setNetworkAccessManagerFactory(&network);
   engine.addImportPath("qrc:/qt/qml");
   engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)},
                                {"library", QVariant::fromValue(library_ok ? &library : nullptr)},
@@ -113,6 +120,7 @@ int main(int argc, char** argv) {
                                {"settings", QVariant::fromValue(&settings)},
                                {"metadata", QVariant::fromValue(library_ok ? &metadata : nullptr)},
                                {"achievements", QVariant::fromValue(&achievements)},
+                               {"screenshots", QVariant::fromValue(&screenshots)},
                                {"libraryError", library_error},
                                {"startFullscreen", parser.isSet(fullscreen)},
                                {"integerScale", !parser.isSet(stretch)}});
