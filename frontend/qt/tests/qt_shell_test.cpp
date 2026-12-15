@@ -56,6 +56,26 @@ void helpers() {
   r = picture_rect({512, 448}, {512, 448}, 1.0, true);  // another display size (SNES hi-res)
   CHECK(r == QRectF(0, 0, 512, 448));
 
+  // Display sync: 60 Hz and 59.94 Hz screens lock 1:1 to the NES's 60.0988 Hz;
+  // 144 Hz spreads 60.0988 frames over 144 refreshes; 50 Hz runs 6 in 5.
+  double carry = 0;
+  CHECK(frames_for_vsync(60.0, 60.0988, carry) == 1);
+  CHECK(frames_for_vsync(59.94, 60.0988, carry) == 1);
+  int total = 0;
+  carry = 0;
+  for (int i = 0; i < 144; ++i) {
+    const int n = frames_for_vsync(144.0, 60.0988, carry);
+    CHECK(n == 0 || n == 1);
+    total += n;
+  }
+  CHECK(total == 60);  // 60.0988 per second: 60 whole ones, the rest carried
+  total = 0;
+  carry = 0;
+  for (int i = 0; i < 50; ++i) total += frames_for_vsync(50.0, 60.0988, carry);
+  CHECK(total == 60);
+  carry = 0;
+  CHECK(frames_for_vsync(0, 60.0988, carry) == 1);  // unknown refresh: one per swap
+
   CHECK(key_from_qt(Qt::Key_X) == Key::X);
   CHECK(key_from_qt(Qt::Key_Z) == Key::Z);
   CHECK(key_from_qt(Qt::Key_Left) == Key::Left);
@@ -132,6 +152,7 @@ int main(int argc, char** argv) {
   CHECK(wait_for([&] { return backend.frame().serial > 30; }));
   CHECK(wait_for([&] { return window->title().startsWith("Nemu - game"); }));
   CHECK(view->pictureRect() == QRectF(16, 0, 768, 720));
+  CHECK(!backend.displaySync());  // the software renderer has no vsync: the emulation keeps its own time
 
   // Pause, so the frame and the screen hold still, then compare: every NES
   // pixel must be on screen exactly (3x3 blocks, nearest-neighbour).
@@ -200,6 +221,28 @@ int main(int argc, char** argv) {
   CHECK(wait_for([&] { return qFuzzyCompare(view->pictureRect().height(), view->height()); }));
   CHECK(qFuzzyCompare(view->pictureRect().width(), view->height() * 256 / 240));
   CHECK(errors.count() == 0);  // nothing went wrong so far
+
+  // Display sync's decisions, with presents simulated: on once 30 presents
+  // came one per refresh; off for good when they come far faster (no vsync).
+  {
+    u64 t = 1'000'000'000;
+    const u64 steps_before = backend.session().steps();
+    for (int i = 0; i < 29; ++i) backend.testSwap(t += 16'666'667, 60.0);
+    CHECK(!backend.displaySync());  // not enough evidence yet
+    for (int i = 0; i < 5; ++i) backend.testSwap(t += 16'666'667, 60.0);
+    CHECK(backend.displaySync());
+    CHECK(wait_for([&] { return backend.session().steps() > steps_before; }));  // still running
+    backend.setPaused(true);  // paused: no ticks, the emulation's own clock
+    backend.testSwap(t += 16'666'667, 60.0);
+    CHECK(!backend.displaySync());
+    backend.setPaused(false);
+    for (int i = 0; i < 40; ++i) backend.testSwap(t += 16'666'667, 60.0);
+    CHECK(backend.displaySync());
+    for (int i = 0; i < 40; ++i) backend.testSwap(t += 1'000'000, 60.0);  // 1000 presents a second
+    CHECK(!backend.displaySync());
+    for (int i = 0; i < 60; ++i) backend.testSwap(t += 16'666'667, 60.0);
+    CHECK(!backend.displaySync());  // latched off
+  }
 
   // A bad file: an error for the user (a dialog), and the game keeps running.
   CHECK(!backend.openFile(dir.filePath("missing.nes")));

@@ -45,6 +45,7 @@ class EmulatorView : public QQuickItem {
   void keyPressEvent(QKeyEvent* e) override;
   void keyReleaseEvent(QKeyEvent* e) override;
   void mousePressEvent(QMouseEvent* e) override;
+  void itemChange(ItemChange change, const ItemChangeData& data) override;
 
  private:
   void onFrame();

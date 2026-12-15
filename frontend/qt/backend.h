@@ -6,12 +6,15 @@
 
 #pragma once
 #include <QObject>
+#include <QPointer>
+#include <QQuickWindow>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QtQml/qqmlregistration.h>
+#include <atomic>
 #include <deque>
 #include <memory>
 #include <string>
@@ -88,6 +91,18 @@ class Backend : public QObject {
 
   // From the EmulatorView, which has the keyboard focus.
   void key(Key k, bool down);
+  // From the EmulatorView, once it is in a window: the window's refreshes
+  // drive the emulation (display sync) when its frames are vsync-throttled.
+  void attachWindow(QQuickWindow* window);
+  bool displaySync() const { return sync_on_; }
+  // For tests: a present at `now_ns` on a screen of `refresh_hz`, as the
+  // render thread reports it (with the software renderer's veto lifted).
+  void testSwap(u64 now_ns, double refresh_hz) {
+    test_swaps_ = true;  // from now on the real presents are ignored
+    sync_allowed_ = true;
+    refresh_hz_ = refresh_hz;
+    swapped(now_ns);
+  }
 
   // The newest frame (empty before the first one); GUI thread, or the render
   // thread while the GUI thread is blocked in a scene-graph sync.
@@ -103,11 +118,16 @@ class Backend : public QObject {
   void slotChanged();
   void fpsChanged();
   void frameReady();
+  void renderWanted();  // display sync: keep the window refreshing
   void message(const QString& text);  // status: "State saved (slot 1)"
   void error(const QString& text);    // needs the user's attention: "Cannot load ..."
 
  private:
   void poll();
+  void pullFrame();
+  void onFrameSwapped();  // the render thread
+  void swapped(u64 now_ns);
+  void updateRunning();
   void setFastForward(bool on);
   void post(void (Backend::*signal)(const QString&), const std::string& text);
 
@@ -123,6 +143,21 @@ class Backend : public QObject {
   double fps_ = 0;
   u64 fps_serial_ = 0;
   qint64 fps_since_ms_ = 0;
+
+  // Display sync. Written on the GUI thread, read on the render thread:
+  QPointer<QQuickWindow> window_;
+  std::atomic<double> refresh_hz_{0};
+  std::atomic<double> core_hz_{0};
+  std::atomic<bool> sync_allowed_{false};  // not the software renderer
+  std::atomic<bool> running_{false};       // a game, not paused
+  std::atomic<bool> test_swaps_{false};
+  // The render thread's own (sync_on_ is read elsewhere only for display):
+  std::atomic<bool> sync_on_{false};
+  bool sync_failed_ = false;  // presents came faster than the refresh: no vsync, never again
+  u64 last_swap_ns_ = 0;
+  double swap_interval_ = 0;  // seconds, smoothed
+  int swap_samples_ = 0;
+  double carry_ = 0;
 };
 
 }  // namespace emu::frontend

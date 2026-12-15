@@ -7,6 +7,7 @@
 #pragma once
 #include <atomic>
 #include <functional>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <utility>
@@ -57,6 +58,8 @@ class Session {
 
   std::function<void(const std::string&)> on_message;
   std::function<void(const std::string&)> on_error;
+  // Threaded mode: called on the emulation thread when a new frame is ready.
+  std::function<void()> on_frame;
 
   // Runs whatever the registry recognizes; a core is created on the first load
   // and replaced when a game for another system is loaded.
@@ -98,6 +101,10 @@ class Session {
   bool take_frame(FrameCopy& out) { return thread_ && thread_->take_frame(out); }
   u64 steps() const { return thread_ ? thread_->steps() : 0; }
   void upkeep();
+  // Threaded: let the display's vsync drive the steps (see EmulationThread).
+  // Both are safe from any thread (the Qt shell calls them on its render thread).
+  void set_display_sync(bool on);
+  void tick(int steps);
 
   // Commands; each reports its outcome through on_message.
   void reset();
@@ -151,7 +158,9 @@ class Session {
   std::vector<s16> audio_buf_ = std::vector<s16>(2 * 4096);
   int frames_since_check_ = 0;
 
-  std::unique_ptr<EmulationThread> thread_;
+  std::unique_ptr<EmulationThread> thread_;  // replaced only on the owner's thread, under thread_mutex_
+  std::mutex thread_mutex_;                  // for tick() / set_display_sync() from other threads
+  std::atomic<bool> display_sync_{false};
   u64 steps_at_flush_ = 0;
 };
 

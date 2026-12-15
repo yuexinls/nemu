@@ -17,6 +17,7 @@ CORE_OBJ := $(CORE_SRC:%.cpp=$(BUILD)/%.o)
 FE_SRC   := $(wildcard frontend/*.cpp)
 FE_OBJ   := $(FE_SRC:%.cpp=$(BUILD)/%.o)
 TEST_SRC := $(wildcard nes/tests/*_test.cpp common/tests/*_test.cpp frontend/tests/*_test.cpp testcore/tests/*_test.cpp)
+TEST_SRC := $(filter-out frontend/tests/sdl_io_test.cpp,$(TEST_SRC))  # needs SDL: CMake only
 TEST_BIN := $(patsubst %.cpp,$(BUILD)/%,$(TEST_SRC))
 RUNNER   := $(BUILD)/nes/tests/nestest_runner
 RUNNERS  := $(RUNNER) $(BUILD)/nes/tests/blargg_runner $(BUILD)/nes/tests/screen_runner $(BUILD)/nes/tests/holymapperel_runner

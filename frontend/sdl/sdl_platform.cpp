@@ -65,6 +65,12 @@ SdlPlatform::SdlPlatform(const Config& config) {
   }
   SDL_SetWindowMinimumSize(window_, 256, 240);
 
+  SDL_Surface* icon = SDL_LoadBMP("assets/nemu_icon.bmp");
+  if (icon) {
+    SDL_SetWindowIcon(window_, icon);
+    SDL_FreeSurface(icon);
+  }
+
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");  // crisp pixels, no blur
   renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED);
   if (!renderer_) renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);

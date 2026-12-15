@@ -40,7 +40,11 @@ void EmulatorView::setBackend(Backend* backend) {
   if (backend == backend_) return;
   if (backend_) disconnect(backend_, nullptr, this, nullptr);
   backend_ = backend;
-  if (backend_) connect(backend_, &Backend::frameReady, this, &EmulatorView::onFrame);
+  if (backend_) {
+    connect(backend_, &Backend::frameReady, this, &EmulatorView::onFrame);
+    connect(backend_, &Backend::renderWanted, this, [this] { update(); });
+    if (window()) backend_->attachWindow(window());
+  }
   emit backendChanged();
   update();
 }
@@ -71,6 +75,11 @@ void EmulatorView::relayout() {
     emit pictureRectChanged();
   }
   update();
+}
+
+void EmulatorView::itemChange(ItemChange change, const ItemChangeData& data) {
+  QQuickItem::itemChange(change, data);
+  if (change == ItemSceneChange && backend_) backend_->attachWindow(data.window);
 }
 
 void EmulatorView::geometryChange(const QRectF& now, const QRectF& before) {
@@ -109,6 +118,9 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     node->texture = std::move(texture);  // the old one goes only now
     uploaded_serial_ = f->serial;
   }
+  // Always changed: with display sync the window refreshes every vsync, and a
+  // scene with nothing changed might not be presented (no frameSwapped, no tick).
+  node->image->markDirty(QSGNode::DirtyMaterial);
   node->image->setRect(picture_rect_);
   node->image->setSourceRect(QRectF(0, 0, f->width, f->height));
   return node;

@@ -50,6 +50,9 @@ add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/i
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(frontend_lib PUBLIC nes_core test_core emu_common emu_warnings Threads::Threads)
+if(WIN32)
+  target_link_libraries(frontend_lib PUBLIC winmm)  # timeBeginPeriod: 1 ms waits in the emulation thread
+endif()
 
 # ---- tests ----
 enable_testing()

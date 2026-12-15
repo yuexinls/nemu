@@ -6,6 +6,7 @@
 
 // EmulationThread: deterministic behaviour without the thread, then the real
 // thing: pacing, calls between frames, and whole frames only across threads.
+#include <atomic>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -150,6 +151,40 @@ int main(int, char**) {
     t.stop();
     CHECK(t.steps() >= 20 && t.steps() <= 30);
     if (t.steps() < 20 || t.steps() > 30) std::fprintf(stderr, "  steps in 0.5 s: %llu\n", (unsigned long long)t.steps());
+  }
+
+  {  // display sync: ticks drive the steps; without ticks, its own clock after 1.5 periods
+    TestConsole c;
+    load(c);
+    EmulationThread t(c);
+    std::atomic<int> ready{0};
+    t.set_frame_ready([&] { ++ready; });
+    t.set_display_sync(true);
+    t.tick(5);                      // kept before start, but at most 2 wait
+    t.start(400'000'000);           // a 400 ms clock: ticks must be much faster
+    CHECK(wait_until([&] { return t.steps() >= 3; }, 300));  // the first step + 2 kept ticks
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK_EQ(t.steps(), 3);         // no 5: a burst after a stall stays short
+    for (int i = 0; i < 10; ++i) {  // one step per tick, at the ticks' pace
+      const u64 before = t.steps();
+      t.tick();
+      CHECK(wait_until([&] { return t.steps() == before + 1; }, 200));
+    }
+    CHECK_EQ(t.steps(), 13);
+    CHECK(wait_until([&] { return ready.load() == 13; }, 200));  // the hook runs once per step (just after the count)
+    t.tick(0);                      // nothing
+    // No ticks: the clock takes over after 1.5 periods (600 ms), then 400 ms apart.
+    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    CHECK_EQ(t.steps(), 13);
+    CHECK(wait_until([&] { return t.steps() == 14; }, 400));
+    t.tick();                       // ticks are back: at once
+    CHECK(wait_until([&] { return t.steps() == 15; }, 100));
+    t.set_display_sync(false);      // back to the clock; ticks are ignored
+    t.tick(2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK_EQ(t.steps(), 15);
+    FrameCopy f;
+    CHECK(t.take_frame(f) && f.serial == 15);
   }
   return test_exit_code("emu_thread_test");
 }

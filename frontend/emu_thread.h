@@ -58,6 +58,16 @@ class EmulationThread {
 
   void set_input(int port, const InputState& state);
   void set_paused(bool paused) { paused_ = paused; }
+
+  // Display sync: instead of keeping its own time, the worker runs one step per
+  // tick() (from the display's vsync), so frames line up with screen refreshes.
+  // If no tick comes for 1.5 frame periods (window minimized, no vsync), it
+  // falls back to its own clock until ticks come again. Thread-safe.
+  void set_display_sync(bool on);
+  bool display_sync() const { return display_sync_; }
+  void tick(int steps = 1);  // at most 2 steps are kept waiting
+  // Called on the worker after each new frame is ready for take_frame(). Set before start().
+  void set_frame_ready(std::function<void()> fn) { frame_ready_ = std::move(fn); }
   void set_frames_per_step(int n) { frames_per_step_ = n < 1 ? 1 : n; }
 
   // Runs `fn` on the worker between steps and returns when it is done. Inline
@@ -84,6 +94,9 @@ class EmulationThread {
   std::mutex input_mutex_;
   std::vector<InputState> input_ = std::vector<InputState>(kPorts);
   std::atomic<bool> paused_{false};
+  std::atomic<bool> display_sync_{false};
+  int pending_ticks_ = 0;  // under work_mutex_
+  std::function<void()> frame_ready_;
   std::atomic<int> frames_per_step_{1};
 
   // Triple buffer: the worker fills `back`, then swaps it with `ready`; the

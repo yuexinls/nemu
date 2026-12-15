@@ -80,4 +80,22 @@ inline QRectF picture_rect(QSizeF item, QSize display, qreal dpr, bool integer) 
   return {QPointF(x, y), size};
 }
 
+// Display sync: how many emulated frames to run at this screen refresh. When
+// the two rates are within kVsyncLock of each other (60 Hz screens for a
+// 60.0988 Hz NES), exactly one: the sound's rate control (up to 0.5%) absorbs
+// the difference, and every frame is shown exactly once. Otherwise (144 Hz...)
+// frames are spread over refreshes, carrying the remainder in `carry`.
+constexpr double kVsyncLock = 0.004;
+inline int frames_for_vsync(double refresh_hz, double core_hz, double& carry) {
+  if (refresh_hz <= 0 || core_hz <= 0) return 1;
+  if (std::abs(refresh_hz / core_hz - 1) < kVsyncLock) {
+    carry = 0;
+    return 1;
+  }
+  carry += core_hz / refresh_hz;
+  const int n = static_cast<int>(carry);
+  carry -= n;
+  return n;
+}
+
 }  // namespace emu::frontend

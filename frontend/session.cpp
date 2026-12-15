@@ -69,7 +69,10 @@ Session::Session(AudioOutput& audio, Console& console, Options options)
 }
 
 Session::~Session() {
-  thread_.reset();  // stops the worker before the saves are written from here
+  {
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    thread_.reset();
+  }  // stops the worker before the saves are written from here
   do_flush_saves();
 }
 
@@ -86,7 +89,15 @@ void Session::on_core(const std::function<void(Console&)>& fn) {
 }
 
 void Session::start_thread() {
-  thread_ = std::make_unique<EmulationThread>(*console_, [this](Console&, int) { pump_audio(); });
+  auto t = std::make_unique<EmulationThread>(*console_, [this](Console&, int) { pump_audio(); });
+  t->set_frame_ready([this] {
+    if (on_frame) on_frame();
+  });
+  t->set_display_sync(display_sync_);
+  {
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    thread_ = std::move(t);
+  }
   thread_->set_paused(paused_);
   thread_->set_frames_per_step(fast_forward_ ? kFastForwardFactor : 1);
   steps_at_flush_ = 0;
@@ -115,7 +126,10 @@ bool Session::load(const std::string& path) {
   // Loading replaces the machine's state wholesale: do it with the worker
   // stopped (it is restarted below, or again if the load fails).
   const bool was_threaded = thread_ != nullptr;
-  thread_.reset();
+  {
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    thread_.reset();
+  }
   struct Restart {
     Session& s;
     bool on;
@@ -300,6 +314,17 @@ void Session::upkeep() {
     steps_at_flush_ = s;
     flush_saves();
   }
+}
+
+void Session::set_display_sync(bool on) {
+  display_sync_ = on;
+  std::lock_guard<std::mutex> lock(thread_mutex_);
+  if (thread_) thread_->set_display_sync(on);
+}
+
+void Session::tick(int steps) {
+  std::lock_guard<std::mutex> lock(thread_mutex_);
+  if (thread_) thread_->tick(steps);
 }
 
 void Session::reset() {

@@ -242,8 +242,9 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - `frontend/qt/` (M11, `-DNEMU_BUILD_QT=ON`, program `nemu-qt`): a static QML
   module "Nemu" (library `nemu_qt_ui`, imported with Q_IMPORT_QML_PLUGIN) with
   `Backend` (QObject over a threaded Session; a 2 ms PreciseTimer polls SDL
-  pads, pushes input, runs upkeep, takes the newest FrameCopy; session
-  messages are re-posted to the GUI thread), `EmulatorView` (QQuickItem: the
+  pads, pushes input, runs upkeep; new frames are fetched as soon as the
+  worker reports them (Session::on_frame, queued to the GUI thread); session
+  messages are re-posted to the GUI thread; **display sync**, below), `EmulatorView` (QQuickItem: the
   frame becomes a texture via createTextureFromImage + QSGImageNode, nearest
   filtering, rect from `picture_rect()`: centred, display shape, whole
   *physical* pixels unless integerScale is off; it holds the keyboard focus and
@@ -251,7 +252,8 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   told apart by native scan code: 0x36 Windows, 62 X11, 0x3C macOS VK), and
   `Main.qml` (ApplicationWindow, menus that show their keys, window-wide
   Shortcuts for the hotkeys, DropArea, FileDialog, MessageDialog for errors,
-  toasts, Controls/About dialogs). Style: Fusion unless QT_QUICK_CONTROLS_STYLE
+  toasts, Controls/About dialogs; the custom menu items strip the `&`
+  mnemonic markers that the standard items hide). Style: Fusion unless QT_QUICK_CONTROLS_STYLE
   is set. QML is compiled at start-up (NO_CACHEGEN): qmlcachegen's C++ trips
   -Wshadow. Pads are ignored while the window is inactive; focus loss releases
   everything. Only APIs present in Qt 6.4 (the sandbox) and 6.12 (the user's).
@@ -270,6 +272,21 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   touches the console goes through EmulationThread::call() (runs on the worker
   between frames; inline when no worker). Loading stops the worker, loads, and
   restarts it. Audio is pumped on the worker. This is the model Qt will use.
+- Display sync (M11 fix after the user found the Qt shell choppy at "60 fps"):
+  with three clocks (the worker's 60.0988 Hz, a GUI poll, the screen's vsync)
+  frames landing near a vsync boundary were shown twice or skipped. Now the
+  window's frameSwapped (render thread, DirectConnection) ticks the
+  EmulationThread: `frames_for_vsync()` gives exactly 1 per refresh when the
+  rates are within 0.4% (the audio rate control, up to 0.5%, absorbs the
+  0.16% of 60 Hz vs 60.0988), else spreads frames (144 Hz: 60 of every 144
+  refreshes get one). It only switches on after 30 presents one refresh apart
+  (needs continuous refreshing: the view marks its node dirty every sync and
+  the Backend asks for a refresh after every present while a game runs), off
+  while paused, and off for good if presents come faster than 0.8 x the
+  refresh (no vsync). Never with the software renderer. The EmulationThread
+  falls back to its own clock when no tick comes for 1.5 periods (minimized
+  window), runs at most 2 queued ticks back to back, and on Windows raises the
+  timer resolution to 1 ms (timeBeginPeriod, winmm) for its waits.
 - Only `frontend/sdl/` touches SDL2, only `frontend/qt/` touches Qt. Since M11
   the sandbox has real SDL 2.30 and Qt 6.4 (apt), so both programs are built
   and run headless there (SDL dummy drivers, Qt offscreen); `make
@@ -362,8 +379,9 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 - M11 leftovers: the Qt shell has no settings persistence yet (window size,
   slot, integer scaling, mute), no recent-files list, no key/pad remapping UI,
   no gamepad hotkeys; a new texture is created per frame (fine at NES sizes;
-  revisit for SNES hi-res); frames are taken on a 2 ms timer rather than on
-  vsync. The SDL program stays as the fallback and test bed.
+  revisit for SNES hi-res). Display sync is verified only by unit tests and
+  simulated presents in the sandbox (no GPU/vsync there): the user's screen is
+  the real test. The SDL program stays as the fallback and test bed.
 - M10 leftovers: no UI for choosing what is plugged into a port (the interface
   has plug(); the SDL frontend always uses device 0); no per-game options file
   (only --set on the command line); threaded mode is opt-in until tried on real

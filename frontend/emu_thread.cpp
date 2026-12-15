@@ -6,8 +6,15 @@
 
 #include "frontend/emu_thread.h"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
+
+#ifdef _WIN32
+// winmm: without this, Windows rounds every wait up to its 15.6 ms timer tick.
+extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
+extern "C" __declspec(dllimport) unsigned __stdcall timeEndPeriod(unsigned);
+#endif
 
 namespace emu::frontend {
 
@@ -40,6 +47,7 @@ void EmulationThread::step() {
     if (after_step_) after_step_(console_, n);
     ++steps_;
     publish();
+    if (frame_ready_) frame_ready_();
   }
 }
 
@@ -107,12 +115,22 @@ void EmulationThread::stop() {
 }
 
 void EmulationThread::loop(u64 period_ns) {
+#ifdef _WIN32
+  timeBeginPeriod(1);
+  struct End {
+    ~End() { timeEndPeriod(1); }
+  } end;
+#endif
   FramePacer pacer(period_ns);
+  bool fallback = false;  // display sync on, but the ticks stopped: keeping time ourselves
   for (;;) {
     step();
-    // Wait out the rest of the frame period, but wake at once for a call()
-    // (it runs between frames, so it never waits a whole frame) or stop().
-    const u64 deadline = now_ns() + pacer.next_wait(now_ns());
+    // Wait for the next tick (display sync) or the rest of the frame period,
+    // but wake at once for a call() (it runs between frames, so it never
+    // waits a whole frame) or stop().
+    const u64 now = now_ns();
+    const bool sync = display_sync_ && !fallback;
+    const u64 deadline = now + (sync ? period_ns * 3 / 2 : pacer.next_wait(now));
     std::unique_lock<std::mutex> lock(work_mutex_);
     for (;;) {
       if (quit_) return;
@@ -122,11 +140,36 @@ void EmulationThread::loop(u64 period_ns) {
         work_cv_.notify_all();
         continue;
       }
+      if (display_sync_ && pending_ticks_ > 0) {
+        --pending_ticks_;
+        fallback = false;
+        pacer.reset();  // the clock restarts from here if the ticks stop
+        break;
+      }
       const u64 t = now_ns();
-      if (t >= deadline) break;
+      if (t >= deadline) {
+        if (sync) fallback = true;
+        break;
+      }
       work_cv_.wait_for(lock, std::chrono::nanoseconds(deadline - t));
     }
+    if (!display_sync_) fallback = false;
   }
+}
+
+void EmulationThread::set_display_sync(bool on) {
+  std::lock_guard<std::mutex> lock(work_mutex_);
+  display_sync_ = on;
+  pending_ticks_ = 0;
+  work_cv_.notify_all();
+}
+
+void EmulationThread::tick(int steps) {
+  if (steps <= 0) return;
+  std::lock_guard<std::mutex> lock(work_mutex_);
+  if (!display_sync_) return;
+  pending_ticks_ = std::min(pending_ticks_ + steps, 2);
+  work_cv_.notify_all();
 }
 
 }  // namespace emu::frontend

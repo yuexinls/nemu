@@ -62,7 +62,9 @@ ApplicationWindow {
                 id: label
                 x: parent.indent
                 anchors.verticalCenter: parent.verticalCenter
-                text: item.text
+                // "&Open" -> "Open": & marks the Alt-key letter, which the standard
+                // items hide; "&&" is a literal &.
+                text: item.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&")
                 color: item.highlighted ? item.palette.highlightedText : item.palette.windowText
                 opacity: item.enabled ? 1 : 0.5
             }
@@ -246,7 +248,8 @@ ApplicationWindow {
         onClosed: window.refocus()
         Label {
             text: qsTr("Nemu - an accuracy-first emulator for Nintendo consoles.\n" +
-                       "Licensed under the Mozilla Public License 2.0.")
+                       "Licensed under the Mozilla Public License 2.0.\n\n" +
+                       "Thank you for being part of Nemu! 🩷")
         }
     }
 }
