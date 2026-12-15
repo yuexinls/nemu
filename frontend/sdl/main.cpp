@@ -14,6 +14,7 @@
 #include "frontend/app.h"
 #include "frontend/sdl/sdl_platform.h"
 #include "frontend/cores.h"
+#include "frontend/paths.h"
 
 namespace {
 
@@ -29,6 +30,8 @@ void usage(const char* argv0) {
       "  --mute          start with the sound off (M toggles it)\n"
       "  --set ID=N      core option ID to choice N, e.g. --set mmc3_irq=1\n"
       "  --threaded      run the console on its own thread (experimental)\n"
+      "  --data-dir DIR  where saves, states and screenshots go\n"
+      "                  (default: %%APPDATA%%\\Nemu on Windows, ~/.local/share/Nemu on Linux)\n"
       "  --help\n"
       "\n"
       "You can also drop a .nes file onto the window.\n"
@@ -51,6 +54,9 @@ int main(int argc, char** argv) {
   emu::frontend::SdlPlatform::Config config;
   emu::frontend::App::Options options;
   std::string rom;
+  options.data_dir = emu::frontend::default_data_dir();  // empty if unknown: beside the game
+  options.organized = true;
+  options.import_beside_game = true;
 
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -73,6 +79,8 @@ int main(int argc, char** argv) {
       options.mute = true;
     } else if (arg == "--threaded") {
       options.threaded = true;
+    } else if (arg == "--data-dir" && i + 1 < argc) {
+      options.data_dir = argv[++i];
     } else if (arg == "--set" && i + 1 < argc) {
       const std::string kv = argv[++i];
       const size_t eq = kv.find('=');

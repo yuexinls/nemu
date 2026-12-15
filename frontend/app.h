@@ -34,6 +34,8 @@ class App {
     bool mute = false;       // start with sound off (M toggles)
     std::vector<std::pair<std::string, int>> core_options;  // {option id, choice}
     bool threaded = false;   // run the console on its own thread
+    bool organized = false;  // saves/, states/, screenshots/ per system in data_dir (see Session)
+    bool import_beside_game = false;
   };
   static constexpr double kAudioTargetSeconds = Session::kAudioTargetSeconds;
   static constexpr double kMaxRateAdjust = Session::kMaxRateAdjust;

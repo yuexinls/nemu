@@ -5,7 +5,7 @@ Currently: **NES**. Constraints of the AI-assisted workflow: no network in the
 sandbox (except package registries), files don't persist between sessions, no
 real window can be opened there. CMake is NOT preinstalled but
 `pip install --break-system-packages cmake` works; apt works too (M11:
-`apt-get install qt6-base-dev qt6-declarative-dev libsdl2-dev libgl-dev` plus
+`apt-get install qt6-base-dev qt6-declarative-dev libsdl2-dev libgl-dev libqt6sql6-sqlite` plus
 the qml6-module-qtquick-{controls,templates,layouts,window,dialogs},
 qml6-module-qtqml-workerscript and qml6-module-qt-labs-platform packages).
 Everything is built and tested headless there (GCC); anything visible or
@@ -24,7 +24,9 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
 | 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in); **not yet run on Windows** |
 | 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts); **not yet run on Windows with Qt 6.12** |
-| 12. Library manager (SQLite, ROMs by hash, artwork) (next) / 13. Integrations (achievements, mods) | not started |
+| 11 (follow-up) | user-verified on Windows (Qt 6.12, 180 Hz screen): smooth with display sync |
+| 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nemu) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered; **not yet run on Windows** |
+| 13. Integrations (box art download, achievements, mods) (next) | not started |
 | SNES core | after the v2 interface has settled (may run alongside M11-M13) |
 | Later polish: debugger views, config file, PNG screenshots | not started |
 
@@ -39,7 +41,17 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (164 in ctest with all ROM folders present; 19 without any test ROMs; +1 `sdl_io_test` with either frontend, +1 `qt_shell_test` with the Qt shell)
+## Tests (165 in ctest with all ROM folders present; 20 without any test ROMs; +1 `sdl_io_test` with either frontend, +2 `qt_shell_test` and `library_test` with the Qt shell: 168 with everything)
+- M12 added: `game_title_test` (file names -> titles and tags), host_test's
+  data-folder block (saves/states/screenshots per system, import by copy, once,
+  a non-ASCII folder end to end), `library_test` (Qt, no window: scan, header
+  skipped in hashes, duplicates as one game, renames keep play time, missing
+  files and offline/removed folders, opened files, favorites, hidden, search,
+  sort, snapshots as new URLs, texts, a scan cancelled by destruction),
+  qt_shell_test's library block (the real window: empty state, Enter plays,
+  game keys off in the library, F5 into states/nes/, Ctrl+L back, play time and
+  a 256x240 snapshot, replay after close, settings remembered, Ctrl+F search,
+  Esc clears). Its Enter-to-play mutation is killed.
 - M11 added: `sdl_io_test` (SdlAudio open/queue/clear/reopen and SdlGamepads
   against real SDL with the dummy audio driver), `qt_shell_test` (the real
   Main.qml + Backend headless: offscreen platform, software scene graph; a game
@@ -272,6 +284,45 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   touches the console goes through EmulationThread::call() (runs on the worker
   between frames; inline when no worker). Loading stops the worker, loads, and
   restarts it. Audio is pumped on the worker. This is the model Qt will use.
+- Data folder (M12): `default_data_dir()` (frontend/paths.*): NEMU_DATA_DIR, else
+  %APPDATA%\Nemu / ~/Library/Application Support/Nemu / $XDG_DATA_HOME or
+  ~/.local/share/Nemu (= Qt's AppDataLocation with no organization name; the Qt
+  shell sets none on purpose). Both programs run Session with `organized`:
+  saves/<system id>/, states/<system id>/, screenshots/<system id>/, files named
+  after the ROM's stem (renaming a ROM detaches its saves, as in most
+  emulators). `import_beside_game` copies <stem>.<ext> and <stem>.state1-9 from
+  beside the ROM when the data folder has none (copy, never move). All paths
+  are UTF-8 std::strings converted with utf8_path()/utf8_string() (MSVC would
+  read a plain std::string path in the ANSI code page: "Jeux vidéo" broke).
+  `--data-dir DIR` in both programs. Session::close() ends a game without
+  loading another (the Qt shell's "back to the library").
+- Library (M12, frontend/qt/library.*, game_list_model.*, LibraryPage.qml):
+  SQLite through Qt SQL (QSQLITE ships with Qt; windeployqt copies
+  sqldrivers/) in <data>/library.sqlite3, PRAGMA user_version 1. Tables:
+  folders(path); files(path, folder ('' = opened directly), size, mtime, hash,
+  crc32, system); games(hash, system, added, favorite, hidden, snapshot_time);
+  sessions(id, hash, started, seconds). Identity: SHA-1 (+ CRC32 kept for
+  game databases later) of the file minus `CoreEntry::header_size` (NES: the
+  16-byte iNES header, as No-Intro counts). A file is re-hashed only when its
+  size or mtime changed. Scans run on a std::thread and are applied on the GUI
+  thread in one transaction; a folder that is missing (unplugged drive) keeps
+  its files; removing a folder drops its files but play time stays with the
+  hash. Titles are computed from the current file name each time
+  (`clean_title`, frontend/game_title.*: (...)/[...] groups -> tags, ", The" ->
+  "The ..." for a few languages' articles, underscores -> spaces in one-word
+  names). Watch out: a null QString binds as SQL NULL (opened files' folder is
+  bound as "" for that reason). The model sorts favorites first in every
+  order (name / last played / time played / recently added), filters
+  (search in title, tags, system; favorites only; hidden shown on demand) and
+  formats "3 h 12 min", "Yesterday"...; snapshot URLs carry ?v=<time> so QML
+  reloads a new one. Backend: recordFile() + beginSession() at load; real time
+  while running and not paused (a stall counts at most 1 s), written every 30
+  s and at the end; snapshot (PNG at the display size) after 2 min of play and
+  on leaving after 30 s (Options, shortened in tests). Settings (settings.h):
+  QSettings INI in <data>/settings.ini: window size/maximized, integer scaling,
+  mute, slot, library sort and filters. The Qt window shows the LibraryPage
+  (a Pane, in a Loader) whenever no game runs; game-only shortcuts are
+  disabled there; Ctrl+L closes the game.
 - Display sync (M11 fix after the user found the Qt shell choppy at "60 fps"):
   with three clocks (the worker's 60.0988 Hz, a GUI poll, the screen's vsync)
   frames landing near a vsync boundary were shown twice or skipped. Now the
@@ -376,8 +427,13 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   overflow dot, last $2007 read).
 
 ## Known gaps / TODOs
-- M11 leftovers: the Qt shell has no settings persistence yet (window size,
-  slot, integer scaling, mute), no recent-files list, no key/pad remapping UI,
+- M12 leftovers: no grid view; no box art (M13, libretro-thumbnails by
+  No-Intro name, needs a DAT for names); no game database (titles come from
+  file names); archives (.zip) are not scanned; the list model is reset on
+  every change (fine for thousands of games; selection jumps to the top after
+  a favorite toggle); folders are rescanned at start-up and on demand, not
+  watched; a patched game (.bps beside it) counts as the original game.
+- M11 leftovers: no recent-files list, no key/pad remapping UI,
   no gamepad hotkeys; a new texture is created per frame (fine at NES sizes;
   revisit for SNES hi-res). Display sync is verified only by unit tests and
   simulated presents in the sandbox (no GPU/vsync there): the user's screen is

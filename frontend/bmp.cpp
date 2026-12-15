@@ -5,6 +5,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "frontend/bmp.h"
+#include "frontend/paths.h"
 
 #include <fstream>
 #include <vector>
@@ -56,7 +57,7 @@ bool write_bmp(const std::string& path, const u32* pixels, int width, int height
     for (u32 pad = static_cast<u32>(width) * 3; pad < row_bytes; ++pad) out.push_back(0);
   }
 
-  std::ofstream f(path, std::ios::binary);
+  std::ofstream f(utf8_path(path), std::ios::binary);
   if (!f) return false;
   f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
   return static_cast<bool>(f);

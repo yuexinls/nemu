@@ -6,6 +6,7 @@
 
 #pragma once
 #include <QObject>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSize>
@@ -31,6 +32,7 @@
 namespace emu::frontend {
 
 class SdlGamepads;
+class Library;
 
 // The Qt shell's link to the emulator: a threaded Session, the input mapper,
 // and SDL's gamepads, polled on a timer. QML sees properties and commands;
@@ -49,16 +51,26 @@ class Backend : public QObject {
   Q_PROPERTY(int slot READ slot WRITE setSlot NOTIFY slotChanged)
   Q_PROPERTY(double fps READ fps NOTIFY fpsChanged)
   Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY gameChanged)
+  Q_PROPERTY(QString gameHash READ gameHash NOTIFY gameChanged)
 
  public:
   struct Options {
-    std::string data_dir;  // empty = beside the game
+    std::string data_dir;  // empty = beside the game (with organized: saves/, states/... in it)
+    bool organized = false;
+    bool import_beside_game = false;
     bool mute = false;
     bool pace = true;      // tests turn this off
     std::vector<std::pair<std::string, int>> core_options;
+    qint64 snapshot_after_ms = 120'000;    // see kSnapshotAfterMs (tests shorten these)
+    qint64 snapshot_on_close_ms = 30'000;
   };
   static constexpr int kSlots = 4;
   static constexpr int kPollMs = 2;  // input, frames and upkeep
+  // Play time is written every kSessionWriteMs; a snapshot is taken once
+  // snapshot_after_ms of play is reached, and again on leaving a game played
+  // at least snapshot_on_close_ms.
+  static constexpr qint64 kSessionWriteMs = 30'000;
+  // (The two snapshot times are Options, defaulting to 2 min and 30 s.)
 
   // `pads` may be null (no gamepads).
   Backend(AudioOutput& audio, const CoreRegistry& registry, Options options, SdlGamepads* pads = nullptr,
@@ -78,9 +90,15 @@ class Backend : public QObject {
   void setSlot(int slot);
   double fps() const { return fps_; }
   bool audioAvailable() const { return session_.audio_available(); }
+  QString gameHash() const { return game_hash_; }
+  // Optional: play time, snapshots and opened games go to this library.
+  void setLibrary(Library* library);
+  qint64 playedMs() const { return played_ms_; }  // in the current session
 
   Q_INVOKABLE bool openUrl(const QUrl& url);
   Q_INVOKABLE bool openFile(const QString& path);
+  // Back to the library: play time and a snapshot recorded, saves written.
+  Q_INVOKABLE void closeGame();
   Q_INVOKABLE void reset() { session_.reset(); }
   Q_INVOKABLE void saveState() { session_.save_state(slot_); }
   Q_INVOKABLE void loadState() { session_.load_state(slot_); }
@@ -128,6 +146,8 @@ class Backend : public QObject {
   void onFrameSwapped();  // the render thread
   void swapped(u64 now_ns);
   void updateRunning();
+  void endPlay();        // records the current game's session
+  void takeSnapshot();
   void setFastForward(bool on);
   void post(void (Backend::*signal)(const QString&), const std::string& text);
 
@@ -143,6 +163,15 @@ class Backend : public QObject {
   double fps_ = 0;
   u64 fps_serial_ = 0;
   qint64 fps_since_ms_ = 0;
+
+  // Play tracking (GUI thread).
+  QPointer<Library> library_;
+  qint64 snapshot_after_ms_, snapshot_on_close_ms_;
+  QString game_hash_;
+  qint64 session_id_ = 0;
+  qint64 played_ms_ = 0, written_ms_ = 0;
+  qint64 last_poll_ms_ = 0;
+  bool snapshot_taken_ = false;
 
   // Display sync. Written on the GUI thread, read on the render thread:
   QPointer<QQuickWindow> window_;

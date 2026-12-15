@@ -27,11 +27,13 @@ namespace emu::frontend {
 // layers over this. It reports through two callbacks: on_message for status
 // lines ("State saved (slot 1)"), on_error for failures the user must see.
 //
-// Files, all named after the game "<stem>" and kept in Options::data_dir (or
-// beside the game): battery saves "<stem>.<ext>", one per persistent memory
-// region, written when changed (checked every kSaveRamCheckFrames frames and
-// on load/quit); save states "<stem>.state<slot>" (common/state_file.h);
-// screenshots "<stem>_NNN.bmp". A patch "<stem>.bps" or "<stem>.ips" beside the
+// Files, all named after the game "<stem>": battery saves "<stem>.<ext>", one
+// per persistent memory region, written when changed (checked every
+// kSaveRamCheckFrames frames and on load/quit); save states "<stem>.state<slot>"
+// (common/state_file.h); screenshots "<stem>_NNN.bmp". Where: with `organized`
+// (the programs since M12), in data_dir/saves/<system>/, data_dir/states/<system>/
+// and data_dir/screenshots/<system>/, copying a game's old files from beside it
+// the first time (import_beside_game); else all in data_dir, or beside the game. A patch "<stem>.bps" or "<stem>.ips" beside the
 // game is applied in memory when it loads.
 //
 // Sound: each step's samples go to the AudioOutput (nothing while paused,
@@ -50,7 +52,10 @@ class Session {
     std::vector<std::pair<std::string, int>> core_options;  // {id, choice}, applied before each load
     bool threaded = false;
     bool pace = true;       // threaded mode: hold the console's frame rate (tests turn this off)
+    bool organized = false;           // subfolders per kind and system in data_dir
+    bool import_beside_game = false;  // with organized: copy old files from beside the game
   };
+  static constexpr int kImportSlots = 9;  // state slots looked for beside the game
   static constexpr double kAudioTargetSeconds = 0.05;
   static constexpr double kMaxRateAdjust = 0.005;
   static constexpr int kFastForwardFactor = 4;
@@ -72,6 +77,8 @@ class Session {
 
   // On failure reports through on_error and leaves the previous game running.
   bool load(const std::string& path);
+  // Stops the game (saves written, the worker stopped); the core stays for the next load.
+  void close();
   bool has_game() const { return !game_path_.empty(); }
   const std::string& game_path() const { return game_path_; }
   std::string game_name() const;  // the file name without folder and extension
@@ -137,7 +144,9 @@ class Session {
   void do_load_state(int slot);
   void do_screenshot();
   void do_flush_saves();
-  std::string data_path(const std::string& file_name) const;
+  std::string data_path(const char* kind, const std::string& name) const;
+  void import_beside_game();
+  static std::string file_name(const std::string& path);
 
   AudioOutput& audio_;
   const CoreRegistry* registry_ = nullptr;

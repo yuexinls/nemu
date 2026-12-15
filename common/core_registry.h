@@ -23,6 +23,10 @@ struct CoreEntry {
   // 2 by a signature in the data.
   std::function<int(const u8* data, size_t size, const std::string& file_name)> probe;
   std::function<std::unique_ptr<Console>()> create;
+  // Bytes at the start of a file that are a dump format's header, not the
+  // game: skipped when a library identifies a game by hash (so a game is the
+  // same game however it was dumped, as game databases count it). Optional.
+  std::function<size_t(const u8* data, size_t size)> header_size;
 };
 
 class CoreRegistry {

@@ -14,6 +14,7 @@
 #include <iterator>
 
 #include "common/tests/test_util.h"
+#include "frontend/paths.h"
 #include "frontend/app.h"
 #include "frontend/cores.h"
 #include "frontend/tests/fake_platform.h"
@@ -178,6 +179,66 @@ int main(int, char**) {
     CHECK(r.app.load_rom(tgame));
     r.app.step();
     CHECK(contains(r.platform.title, "tgame.eep: wrong size"));
+  }
+
+  {  // M12 layout: data_dir/{saves,states,screenshots}/<system>/, old files copied in once,
+     // and a folder name outside ASCII (a UTF-8 std::string all the way through)
+    const fs::path games = env.dir / utf8_path("Jeux vidéo");
+    fs::create_directories(games);
+    const fs::path game = games / "Zelda.ntest";
+    std::ofstream(game, std::ios::binary).write(reinterpret_cast<const char*>(test_game().data()), 19);
+    std::vector<u8> old_sav(testcore::TestConsole::kSavSize, 0);
+    old_sav[0] = 42;
+    std::ofstream(games / "Zelda.sav", std::ios::binary).write(reinterpret_cast<const char*>(old_sav.data()), static_cast<std::streamsize>(old_sav.size()));
+    std::ofstream(games / "Zelda.state3", std::ios::binary) << "old state";
+    const fs::path data = env.dir / utf8_path("Données");
+    App::Options o{false, utf8_string(data), false, {}};
+    o.organized = true;
+    o.import_beside_game = true;
+    {
+      Rig r(env, o);
+      CHECK(r.app.load_rom(utf8_string(game)));
+      CHECK(r.app.save_path("sav") == utf8_string(data / "saves" / "test" / "Zelda.sav"));
+      CHECK(r.app.state_path(2) == utf8_string(data / "states" / "test" / "Zelda.state2"));
+      CHECK(fs::exists(data / "saves" / "test" / "Zelda.sav"));      // imported...
+      CHECK(fs::exists(data / "states" / "test" / "Zelda.state3"));
+      CHECK(fs::exists(games / "Zelda.sav"));                         // ... by copying
+      CHECK(!fs::exists(data / "saves" / "test" / "Zelda.eep"));      // nothing to import
+      r.app.step();
+      CHECK(contains(r.platform.title, "Imported Zelda.state3"));     // the last message shows
+      MemoryRegion sram;
+      for (auto& m : r.app.console()->memory_regions())
+        if (m.id == "sram") sram = m;
+      CHECK(sram.data && sram.data[0] == 42);                         // and used
+      r.platform.tap(Key::F5);                                        // slot 1
+      r.app.step();
+      CHECK(fs::exists(data / "states" / "test" / "Zelda.state1"));
+      r.platform.tap(Key::F12);
+      r.app.step();
+      CHECK(fs::exists(data / "screenshots" / "test" / "Zelda_001.bmp"));
+      CHECK(!fs::exists(games / "Zelda.state1"));                     // the game's folder stays untouched
+    }
+    old_sav[0] = 7;  // an import happens once: the data folder's copy wins from then on
+    std::ofstream(games / "Zelda.sav", std::ios::binary).write(reinterpret_cast<const char*>(old_sav.data()), static_cast<std::streamsize>(old_sav.size()));
+    {
+      Rig r(env, o);
+      CHECK(r.app.load_rom(utf8_string(game)));
+      MemoryRegion sram;
+      for (auto& m : r.app.console()->memory_regions())
+        if (m.id == "sram") sram = m;
+      CHECK(sram.data && sram.data[0] == 42);
+      r.app.step();
+      CHECK(!contains(r.platform.title, "Imported"));
+    }
+    o.import_beside_game = false;  // and without import: nothing copied
+    const fs::path game2 = games / "Other.ntest";
+    fs::copy_file(game, game2);
+    fs::copy_file(games / "Zelda.sav", games / "Other.sav");
+    {
+      Rig r(env, o);
+      CHECK(r.app.load_rom(utf8_string(game2)));
+      CHECK(!fs::exists(data / "saves" / "test" / "Other.sav"));
+    }
   }
 
   {  // save states carry the system: a slot from another system is refused by name

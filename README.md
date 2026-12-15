@@ -27,14 +27,28 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 build\frontend\qt\Release\nemu-qt.exe [path\to\game.nes]
 ```
-One window with menus (File, Emulation, View, Help); open a game from the File
-menu (Ctrl+O) or drop it on the window. The keys are those of the table below,
-except that Esc only leaves fullscreen and Ctrl+Q quits. On Windows the build
-copies Qt's DLLs, plugins and QML modules beside `nemu-qt.exe` (windeployqt), so
-it starts from Explorer. Options: `--fullscreen`, `--stretch`, `--mute`,
-`--set ID=N`, `--no-pace`, `--help`. Add `-DNEMU_BUILD_FRONTEND=ON` to build the
-SDL program below as well. (`--target nemu_qt` builds only the program, not
-its test `qt_shell_test`; ctest then reports that test as "Not Run".)
+One window with menus (File, Emulation, View, Help). It opens on the **game
+library**: add the folders with your games (File > Add a game folder..., or the
+"Folders..." button) and Nemu lists them with a snapshot, the time played and
+when you last played. Search (Ctrl+F), sort by name, last played, time played or
+recently added, star favorites (they come first), hide games you do not want to
+see (right-click). Enter or a double-click plays; Ctrl+L returns to the library.
+A game opened with Ctrl+O or dropped on the window joins the list too. Games are
+recognized by content, so renaming or moving a file keeps its play time.
+
+Saves, states, screenshots, snapshots, the library and settings all live in one
+data folder: `%APPDATA%\Nemu` on Windows (`~/.local/share/Nemu` on Linux),
+in `saves\<system>\`, `states\<system>\` and `screenshots\<system>\`. The
+first time a game is played, its old `.sav` and state files from beside the ROM
+are copied in (the originals are left alone). `--data-dir DIR` uses another folder.
+
+The keys are those of the table below, except that Esc only leaves fullscreen
+and Ctrl+Q quits. On Windows the build copies Qt's DLLs, plugins and QML modules
+beside `nemu-qt.exe` (windeployqt), so it starts from Explorer. Options:
+`--fullscreen`, `--stretch`, `--mute`, `--set ID=N`, `--no-pace`, `--data-dir DIR`,
+`--help`. Add `-DNEMU_BUILD_FRONTEND=ON` to build the SDL program below as well.
+(`--target nemu_qt` builds only the program, not its tests; ctest then reports
+those as "Not Run".)
 
 ## Play a game in the SDL program (needs SDL2)
 ```
@@ -45,7 +59,8 @@ build\Release\nemu.exe path\to\game.nes        (or drop a .nes file on the windo
 The first configure downloads and builds SDL2 unless it is already installed
 (vcpkg works too). Supported mappers: 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66,
 69, 78, 118, 180, which covers most of the licensed library (not MMC5 or the
-Konami VRC boards). Battery saves are kept in a `.sav` file beside the ROM.
+Konami VRC boards). Battery saves, states and screenshots go to the same data
+folder as the Qt shell's (`--data-dir DIR` to change it).
 A patch named like the game (`game.bps` or `game.ips` beside `game.nes`) is
 applied when the game loads; the game file itself is never changed.
 Sound is on by default (M mutes, `--mute` starts muted; silent while
@@ -65,7 +80,7 @@ just leave `NEMU_BUILD_FRONTEND` off.
 | Fullscreen / screenshot | F11 / F12 | |
 | Quit | Esc | |
 
-Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--mute`,
+Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--mute`, `--data-dir DIR`,
 `--set ID=N` (a core option, e.g. `--set mmc3_irq=1`), `--threaded` (run the
 console on its own thread; experimental), `--help`.
 

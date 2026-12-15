@@ -22,6 +22,10 @@ void register_cores(CoreRegistry& registry) {
     return CoreRegistry::extension(name) == "nes" ? 1 : 0;
   };
   nes.create = [] { return std::unique_ptr<Console>(new nes::Nes()); };
+  // The 16-byte iNES / NES 2.0 header (No-Intro hashes the rest, trainer included).
+  nes.header_size = [](const u8* data, size_t size) -> size_t {
+    return size >= 16 && std::memcmp(data, "NES\x1A", 4) == 0 ? 16 : 0;
+  };
   registry.add(std::move(nes));
 
   CoreEntry test;

@@ -8,11 +8,16 @@
 
 #include <QDateTime>
 #include <QMetaObject>
+#include <QFileInfo>
 #include <QScreen>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
+#include "frontend/qt/library.h"
 #include "frontend/qt/qt_keys.h"
+#include <QDir>
+#include <QImage>
 
 #include "frontend/sdl/sdl_gamepads.h"
 
@@ -27,13 +32,16 @@ Session::Options session_options(const Backend::Options& o) {
   s.core_options = o.core_options;
   s.threaded = true;  // the GUI thread must never wait for a frame
   s.pace = o.pace;
+  s.organized = o.organized;
+  s.import_beside_game = o.import_beside_game;
   return s;
 }
 
 }  // namespace
 
 Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options options, SdlGamepads* pads, QObject* parent)
-    : QObject(parent), session_(audio, registry, session_options(options)), pads_(pads) {
+    : QObject(parent), session_(audio, registry, session_options(options)), pads_(pads),
+      snapshot_after_ms_(options.snapshot_after_ms), snapshot_on_close_ms_(options.snapshot_on_close_ms) {
   // The session may report from the emulation thread (a state saved between
   // frames): always hop to the GUI thread.
   session_.on_message = [this](const std::string& m) { post(&Backend::message, m); };
@@ -59,6 +67,7 @@ Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options optio
 }
 
 Backend::~Backend() {
+  endPlay();
   timer_.stop();
   if (window_) disconnect(window_, nullptr, this, nullptr);
 }
@@ -151,7 +160,25 @@ bool Backend::openUrl(const QUrl& url) {
 
 bool Backend::openFile(const QString& path) {
   const bool was_paused = session_.paused();
-  if (!session_.load(path.toStdString())) return false;
+  // The library knows the game by content: hash before loading (the file is
+  // read either way). A failed load leaves the previous game running.
+  const QString hash = library_ ? library_->recordFile(path) : QString();
+  if (hasGame()) {
+    const QString prev_hash = game_hash_;
+    endPlay();  // before its frame and console are replaced
+    if (!session_.load(path.toStdString())) {
+      game_hash_ = prev_hash;
+      if (library_) session_id_ = library_->beginSession(game_hash_);
+      return false;
+    }
+  } else if (!session_.load(path.toStdString())) {
+    return false;
+  }
+  game_hash_ = hash;
+  session_id_ = library_ ? library_->beginSession(hash) : 0;
+  played_ms_ = written_ms_ = 0;
+  last_poll_ms_ = 0;
+  snapshot_taken_ = false;
   input_.clear_all();
   frame_ = FrameCopy{};
   fps_serial_ = 0;
@@ -160,6 +187,48 @@ bool Backend::openFile(const QString& path) {
   if (was_paused) emit pausedChanged();  // loading unpauses
   updateRunning();
   return true;
+}
+
+void Backend::setLibrary(Library* library) { library_ = library; }
+
+void Backend::closeGame() {
+  if (!hasGame()) return;
+  endPlay();
+  session_.close();
+  game_hash_.clear();
+  frame_ = FrameCopy{};
+  input_.clear_all();
+  setFastForward(false);
+  emit gameChanged();
+  emit pausedChanged();
+  updateRunning();
+}
+
+void Backend::endPlay() {
+  if (!hasGame()) return;
+  if (library_ && session_id_ > 0) library_->updateSession(session_id_, played_ms_ / 1000);
+  if (played_ms_ >= snapshot_on_close_ms_) takeSnapshot();
+  session_id_ = 0;
+}
+
+// The newest frame, at the console's display size, as the game's picture in the library.
+void Backend::takeSnapshot() {
+  if (!library_ || game_hash_.isEmpty() || frame_.pixels.empty()) return;
+  QImage img(frame_.width, frame_.height, QImage::Format_RGB32);
+  for (int y = 0; y < frame_.height; ++y) {
+    const u32* src = frame_.pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(frame_.width);
+    auto* dst = reinterpret_cast<u32*>(img.scanLine(y));
+    for (int x = 0; x < frame_.width; ++x) dst[x] = src[x] | 0xff000000u;
+  }
+  if (frame_.display_width > 0 && frame_.display_height > 0 &&
+      (frame_.display_width != frame_.width || frame_.display_height != frame_.height))
+    img = img.scaled(frame_.display_width, frame_.display_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+  const QString path = library_->snapshotPath(game_hash_);
+  QDir().mkpath(QFileInfo(path).absolutePath());
+  if (img.save(path, "PNG")) {
+    library_->noteSnapshot(game_hash_);
+    snapshot_taken_ = true;
+  }
 }
 
 void Backend::setPaused(bool paused) {
@@ -233,6 +302,17 @@ void Backend::poll() {
   session_.set_input(input_);
   session_.upkeep();
   if (session_.take_frame(frame_)) emit frameReady();
+
+  // Play time: real time while the game runs (not paused); a stall of the
+  // program (a dragged window, a sleeping laptop) counts as at most a second.
+  const qint64 t = QDateTime::currentMSecsSinceEpoch();
+  if (last_poll_ms_ > 0 && !session_.paused()) played_ms_ += std::min<qint64>(t - last_poll_ms_, 1000);
+  last_poll_ms_ = t;
+  if (library_ && session_id_ > 0 && played_ms_ - written_ms_ >= kSessionWriteMs) {
+    written_ms_ = played_ms_;
+    library_->updateSession(session_id_, played_ms_ / 1000);
+  }
+  if (!snapshot_taken_ && played_ms_ >= snapshot_after_ms_) takeSnapshot();
 
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
   if (fps_since_ms_ == 0 || fps_serial_ == 0) {

@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import QtQuick.Layouts
 import QtQuick.Window
 import Nemu
 
@@ -17,6 +18,11 @@ ApplicationWindow {
     id: window
 
     required property Backend backend
+    // Optional (the tests run without): the game library and saved settings.
+    property Library library: null
+    property GameListModel games: null
+    property Settings settings: null
+    property string libraryError: ""
     property bool startFullscreen: false
     property alias integerScale: view.integerScale
     readonly property bool fullscreen: visibility === Window.FullScreen
@@ -28,14 +34,38 @@ ApplicationWindow {
     visible: true
     color: "black"
     title: {
-        let t = backend.hasGame ? "Nemu - " + backend.gameName : "Nemu"
+        let t = backend.hasGame ? "Nemu - " + backend.gameName : (games ? "Nemu - Library" : "Nemu")
         if (backend.paused) t += " [paused]"
         else if (backend.fastForward) t += " [fast-forward]"
         else if (backend.hasGame && backend.fps > 0) t += " - " + backend.fps.toFixed(1) + " fps"
         return t
     }
 
-    Component.onCompleted: if (startFullscreen) visibility = Window.FullScreen
+    Component.onCompleted: {
+        if (settings) {
+            width = settings.intValue("window/width", width)
+            height = settings.intValue("window/height", height)
+            view.integerScale = settings.boolValue("view/integerScale", view.integerScale)
+            if (games) {
+                games.sortKey = settings.intValue("library/sort", 0)
+                games.favoritesOnly = settings.boolValue("library/favoritesOnly", false)
+                games.showHidden = settings.boolValue("library/showHidden", false)
+            }
+        }
+        if (startFullscreen) visibility = Window.FullScreen
+        else if (settings && settings.boolValue("window/maximized", false)) visibility = Window.Maximized
+        if (libraryError !== "") { errorDialog.text = libraryError; errorDialog.open() }
+        refocus()
+    }
+    onClosing: {
+        if (!settings) return
+        settings.setValue("window/maximized", visibility === Window.Maximized)
+        if (visibility === Window.Windowed) {
+            settings.setValue("window/width", width)
+            settings.setValue("window/height", height)
+        }
+        settings.sync()
+    }
     onActiveChanged: backend.setWindowActive(active)
 
     function toggleFullscreen() {
@@ -46,7 +76,10 @@ ApplicationWindow {
         toastBox.opacity = 1
         toastTimer.restart()
     }
-    function refocus() { view.forceActiveFocus() }
+    function refocus() {
+        if (backend.hasGame || !libraryPage.visible) view.forceActiveFocus()
+        else libraryPage.focusList()
+    }
 
     // A menu entry that shows its shortcut on the right. The shortcuts
     // themselves are the Shortcut objects below, so they work while the menus
@@ -95,6 +128,11 @@ ApplicationWindow {
             title: qsTr("&File")
             onClosed: window.refocus()
             KeyItem { text: qsTr("&Open..."); keys: "Ctrl+O"; onTriggered: openDialog.open() }
+            KeyItem { text: qsTr("Back to the &library"); keys: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onTriggered: backend.closeGame() }
+            MenuSeparator {}
+            KeyItem { text: qsTr("&Add a game folder..."); enabled: window.library !== null; onTriggered: folderDialog.open() }
+            KeyItem { text: qsTr("Game &folders..."); enabled: window.library !== null; onTriggered: foldersDialog.open() }
+            KeyItem { text: qsTr("&Rescan the library"); enabled: window.library !== null && !window.library.scanning; onTriggered: window.library.rescan() }
             MenuSeparator {}
             KeyItem { text: qsTr("Save &screenshot"); keys: "F12"; enabled: backend.hasGame; onTriggered: backend.screenshot() }
             MenuSeparator {}
@@ -134,16 +172,19 @@ ApplicationWindow {
 
     Shortcut { sequence: StandardKey.Open; onActivated: openDialog.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
-    Shortcut { sequence: "F12"; onActivated: backend.screenshot() }
-    Shortcut { sequence: "P"; onActivated: backend.paused = !backend.paused }
-    Shortcut { sequence: "R"; onActivated: backend.reset() }
-    Shortcut { sequence: "F5"; onActivated: backend.saveState() }
-    Shortcut { sequence: "F8"; onActivated: backend.loadState() }
-    Shortcut { sequence: "1"; onActivated: backend.slot = 1 }
-    Shortcut { sequence: "2"; onActivated: backend.slot = 2 }
-    Shortcut { sequence: "3"; onActivated: backend.slot = 3 }
-    Shortcut { sequence: "4"; onActivated: backend.slot = 4 }
-    Shortcut { sequence: "M"; onActivated: backend.muted = !backend.muted }
+    Shortcut { sequence: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onActivated: backend.closeGame() }
+    Shortcut { sequence: StandardKey.Find; enabled: libraryPage.visible; onActivated: libraryPage.focusSearch() }
+    // The game's keys only while a game runs (in the library, 1-4 or R mean nothing).
+    Shortcut { sequence: "F12"; enabled: backend.hasGame; onActivated: backend.screenshot() }
+    Shortcut { sequence: "P"; enabled: backend.hasGame; onActivated: backend.paused = !backend.paused }
+    Shortcut { sequence: "R"; enabled: backend.hasGame; onActivated: backend.reset() }
+    Shortcut { sequence: "F5"; enabled: backend.hasGame; onActivated: backend.saveState() }
+    Shortcut { sequence: "F8"; enabled: backend.hasGame; onActivated: backend.loadState() }
+    Shortcut { sequence: "1"; enabled: backend.hasGame; onActivated: backend.slot = 1 }
+    Shortcut { sequence: "2"; enabled: backend.hasGame; onActivated: backend.slot = 2 }
+    Shortcut { sequence: "3"; enabled: backend.hasGame; onActivated: backend.slot = 3 }
+    Shortcut { sequence: "4"; enabled: backend.hasGame; onActivated: backend.slot = 4 }
+    Shortcut { sequence: "M"; enabled: backend.hasGame; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "F11"; onActivated: window.toggleFullscreen() }
     Shortcut { sequence: "Esc"; enabled: window.fullscreen; onActivated: window.visibility = Window.Windowed }
 
@@ -153,6 +194,7 @@ ApplicationWindow {
         anchors.fill: parent
         backend: window.backend
         focus: true
+        visible: window.backend.hasGame || window.games === null
 
         Label {
             anchors.centerIn: parent
@@ -161,6 +203,44 @@ ApplicationWindow {
             color: "#9a9a9a"
             font.pixelSize: 18
             text: qsTr("Open a game with Ctrl+O,\nor drop one on this window.")
+        }
+    }
+
+    Loader {
+        id: libraryLoader
+        anchors.fill: parent
+        active: window.games !== null && window.library !== null
+        visible: active && !window.backend.hasGame
+        sourceComponent: LibraryPage {
+            games: window.games
+            library: window.library
+            onPlay: (path) => window.backend.openFile(path)
+            onAddFolderRequested: folderDialog.open()
+            onManageFoldersRequested: foldersDialog.open()
+        }
+    }
+    // The library page's functions, or harmless stand-ins without a library.
+    readonly property var libraryPage: libraryLoader.item ? libraryLoader.item
+        : ({ visible: false, focusList: function() {}, focusSearch: function() {} })
+
+    Connections {
+        target: window.backend
+        function onGameChanged() { window.refocus() }
+        function onMutedChanged() { if (window.settings) window.settings.setValue("audio/mute", window.backend.muted) }
+        function onSlotChanged() { if (window.settings) window.settings.setValue("states/slot", window.backend.slot) }
+    }
+    Connections {
+        target: view
+        function onIntegerScaleChanged() { if (window.settings) window.settings.setValue("view/integerScale", view.integerScale) }
+    }
+    Connections {
+        target: window.games
+        ignoreUnknownSignals: true
+        function onViewChanged() {
+            if (!window.settings) return
+            window.settings.setValue("library/sort", window.games.sortKey)
+            window.settings.setValue("library/favoritesOnly", window.games.favoritesOnly)
+            window.settings.setValue("library/showHidden", window.games.showHidden)
         }
     }
 
@@ -205,6 +285,52 @@ ApplicationWindow {
         nameFilters: backend.nameFilters
         onAccepted: { backend.openUrl(selectedFile); window.refocus() }
         onRejected: window.refocus()
+    }
+
+    FolderDialog {
+        id: folderDialog
+        title: qsTr("Add a folder with games")
+        onAccepted: { if (window.library) window.library.addFolderUrl(selectedFolder); window.refocus() }
+        onRejected: window.refocus()
+    }
+
+    Dialog {
+        id: foldersDialog
+        title: qsTr("Game folders")
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(window.width - 40, 560)
+        standardButtons: Dialog.Close
+        onClosed: window.refocus()
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+                text: qsTr("Nemu looks for games in these folders and their subfolders. Removing a folder keeps the play time of its games.")
+            }
+            Repeater {
+                model: window.library ? window.library.folders : []
+                delegate: RowLayout {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    Label {
+                        Layout.fillWidth: true
+                        text: window.library.displayPath(parent.modelData)
+                        elide: Text.ElideMiddle
+                    }
+                    Button { text: qsTr("Remove"); onClicked: window.library.removeFolder(parent.modelData) }
+                }
+            }
+            Label {
+                visible: !window.library || window.library.folders.length === 0
+                opacity: 0.6
+                text: qsTr("No folders yet.")
+            }
+            Button { text: qsTr("Add a folder..."); onClicked: folderDialog.open() }
+        }
     }
 
     MessageDialog {

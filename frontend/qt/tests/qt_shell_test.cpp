@@ -9,6 +9,8 @@
 // grabbed and compared pixel by pixel with the emulator's frame; keys, menus'
 // shortcuts, errors; plus the plain helpers in qt_keys.h.
 #include <QGuiApplication>
+#include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
@@ -25,6 +27,9 @@
 #include "frontend/cores.h"
 #include "frontend/qt/backend.h"
 #include "frontend/qt/emulator_view.h"
+#include "frontend/qt/game_list_model.h"
+#include "frontend/qt/library.h"
+#include "frontend/qt/settings.h"
 #include "frontend/qt/qt_keys.h"
 
 Q_IMPORT_QML_PLUGIN(NemuPlugin)  // the static QML module "Nemu"
@@ -100,6 +105,102 @@ bool wait_for(F done, int ms = 5000) {
     QTest::qWait(10);
   }
   return done();
+}
+
+// The library page in the real window: empty state, a folder scanned, a game
+// played with Enter, back with Ctrl+L, play time and a snapshot recorded,
+// saves in the data folder, settings remembered, search and the game-only keys.
+void library_ui(const CoreRegistry& registry, const char* rom) {
+  QTemporaryDir dir;
+  const QString data = dir.filePath("data"), games_dir = dir.filePath("NES games");
+  QDir().mkpath(games_dir);
+  std::filesystem::copy_file(rom, (games_dir + "/Nestest (World).nes").toStdString());
+
+  AudioOutput silent;
+  Backend::Options options;
+  options.data_dir = data.toStdString();
+  options.organized = true;
+  options.snapshot_on_close_ms = 500;
+  Backend backend(silent, registry, options);
+  Library library(registry, data);
+  CHECK(library.open());
+  GameListModel games(&library);
+  backend.setLibrary(&library);
+  Settings settings(data + "/settings.ini");
+
+  QQmlApplicationEngine engine;
+  engine.addImportPath("qrc:/qt/qml");
+  engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)},
+                               {"library", QVariant::fromValue(&library)},
+                               {"games", QVariant::fromValue(&games)},
+                               {"settings", QVariant::fromValue(&settings)}});
+  engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
+  CHECK(engine.rootObjects().size() == 1);
+  if (engine.rootObjects().isEmpty()) return;
+  auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+  CHECK(QTest::qWaitForWindowExposed(window));
+  window->requestActivate();
+  CHECK(QTest::qWaitForWindowActive(window));
+  CHECK(window->title() == "Nemu - Library");
+  auto* list = window->findChild<QQuickItem*>("gameList");
+  auto* view = window->findChild<EmulatorView*>("view");
+  CHECK(list && view && list->isVisible() && !view->isVisible());
+  if (!list || !view) return;
+
+  library.addFolder(games_dir);
+  library.waitForScan();
+  CHECK_EQ(games.count(), 1);
+  CHECK(games.data(games.index(0), GameListModel::TitleRole).toString() == "Nestest");
+
+  QTest::keyClick(window, Qt::Key_1);  // the game's keys mean nothing in the library
+  CHECK(backend.slot() == 1);
+
+  list->forceActiveFocus();
+  QTest::keyClick(window, Qt::Key_Return);  // play the selected game
+  CHECK(wait_for([&] { return backend.hasGame(); }));
+  CHECK(wait_for([&] { return window->title().startsWith("Nemu - Nestest (World)"); }));
+  CHECK(view->isVisible() && view->hasActiveFocus());
+  QTest::keyClick(window, Qt::Key_F5);
+  CHECK(wait_for([&] { return QFile::exists(data + "/states/nes/Nestest (World).state1"); }));
+  QTest::keyClick(window, Qt::Key_3);
+  CHECK(backend.slot() == 3);
+  CHECK(settings.intValue("states/slot", 0) == 3);  // remembered
+  view->setIntegerScale(false);
+  CHECK(!settings.boolValue("view/integerScale", true));
+  QTest::qWait(1300);  // a little play time
+
+  QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);  // back to the library
+  CHECK(!backend.hasGame());
+  CHECK(window->title() == "Nemu - Library");
+  CHECK(list->isVisible() && !view->isVisible());
+  CHECK(games.data(games.index(0), GameListModel::SecondsRole).toLongLong() >= 1);
+  CHECK(games.data(games.index(0), GameListModel::LastPlayedTextRole).toString() == "Today");
+  const QString hash = games.data(games.index(0), GameListModel::HashRole).toString();
+  CHECK(!games.data(games.index(0), GameListModel::SnapshotRole).toString().isEmpty());
+  const QImage snap(library.snapshotPath(hash));  // played over snapshot_on_close_ms: a snapshot
+  CHECK(snap.width() == 256 && snap.height() == 240);
+
+  // Again: the game starts after a close (a new emulation thread), and the time adds up.
+  const qint64 first = games.data(games.index(0), GameListModel::SecondsRole).toLongLong();
+  list->forceActiveFocus();
+  QTest::keyClick(window, Qt::Key_Return);
+  CHECK(wait_for([&] { return backend.hasGame() && backend.frame().serial > 10; }));
+  CHECK(backend.gameHash() == hash);
+  QTest::qWait(1200);
+  QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);
+  CHECK(!backend.hasGame());
+  CHECK(games.data(games.index(0), GameListModel::SecondsRole).toLongLong() >= first + 1);
+
+  // Ctrl+F, then typing filters the list.
+  QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+  for (char c : {'z', 'z', 'z'}) QTest::keyClick(window, c);
+  CHECK(games.search() == "zzz" && games.count() == 0);
+  QTest::keyClick(window, Qt::Key_Escape);  // clears the search
+  CHECK(games.search().isEmpty() && games.count() == 1);
+  games.setSortKey(GameListModel::ByTimePlayed);
+  CHECK(settings.intValue("library/sort", -1) == GameListModel::ByTimePlayed);
+  window->close();  // remembers the window
+  CHECK(settings.intValue("window/width", 0) > 0);
 }
 
 }  // namespace
@@ -249,5 +350,6 @@ int main(int argc, char** argv) {
   CHECK(wait_for([&] { return errors.count() == 1; }));
   CHECK(errors.count() == 1 && errors.first().first().toString().startsWith("Cannot open"));
   CHECK(backend.hasGame() && backend.gameName() == "game");
+  library_ui(registry, argv[1]);
   return test_exit_code("qt_shell_test");
 }

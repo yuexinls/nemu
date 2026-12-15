@@ -7,6 +7,7 @@
 // The Qt 6 Quick shell: one window with menus and the game drawn by the scene
 // graph; SDL only for sound and gamepads (no SDL window).
 #include <QCommandLineParser>
+#include <QDir>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
@@ -16,7 +17,11 @@
 
 #include "common/core_registry.h"
 #include "frontend/cores.h"
+#include "frontend/paths.h"
 #include "frontend/qt/backend.h"
+#include "frontend/qt/game_list_model.h"
+#include "frontend/qt/library.h"
+#include "frontend/qt/settings.h"
 #include "frontend/sdl/sdl_audio.h"
 #include "frontend/sdl/sdl_gamepads.h"
 
@@ -27,8 +32,7 @@ using emu::CoreRegistry;
 
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
-  QGuiApplication::setApplicationName("Nemu");
-  QGuiApplication::setOrganizationName("Nemu");
+  QGuiApplication::setApplicationName("Nemu");  // (no organization: QStandardPaths would add a folder level)
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("Fusion");
 
   QCommandLineParser parser;
@@ -39,12 +43,25 @@ int main(int argc, char** argv) {
   const QCommandLineOption mute("mute", "Start with the sound off.");
   const QCommandLineOption no_pace("no-pace", "Run as fast as possible.");
   const QCommandLineOption set("set", "Core option ID to choice N, e.g. --set mmc3_irq=1.", "ID=N");
-  parser.addOptions({fullscreen, stretch, mute, no_pace, set});
+  const QCommandLineOption data_dir_opt("data-dir",
+                                        "Where Nemu keeps saves, states, screenshots, the library and settings "
+                                        "(default: %APPDATA%\\Nemu on Windows, ~/.local/share/Nemu on Linux).",
+                                        "DIR");
+  parser.addOptions({fullscreen, stretch, mute, no_pace, set, data_dir_opt});
   parser.addPositionalArgument("game", "The game to start (optional).");
   parser.process(app);
 
+  QString data_dir = parser.value(data_dir_opt);
+  if (data_dir.isEmpty()) data_dir = QString::fromStdString(default_data_dir());
+  if (data_dir.isEmpty()) data_dir = QDir::current().filePath("nemu-data");  // (no home folder at all)
+  data_dir = QDir::cleanPath(QDir(data_dir).absolutePath());
+  Settings settings(QDir(data_dir).filePath("settings.ini"));
+
   Backend::Options options;
-  options.mute = parser.isSet(mute);
+  options.data_dir = data_dir.toStdString();
+  options.organized = true;
+  options.import_beside_game = true;
+  options.mute = parser.isSet(mute) || settings.boolValue("audio/mute", false);
   options.pace = !parser.isSet(no_pace);
   for (const QString& kv : parser.values(set)) {
     const qsizetype eq = kv.indexOf('=');
@@ -62,16 +79,30 @@ int main(int argc, char** argv) {
   SdlAudio audio;
   SdlGamepads pads;
   Backend backend(audio, registry, options, &pads);
+  backend.setSlot(settings.intValue("states/slot", 1));  // (before QML: no "Slot N" message)
+
+  Library library(registry, data_dir);
+  QString library_error;
+  const bool library_ok = library.open(&library_error);
+  GameListModel games(library_ok ? &library : nullptr);
+  if (library_ok) {
+    backend.setLibrary(&library);
+    library.rescan();  // games added or removed while Nemu was closed
+  }
 
   QQmlApplicationEngine engine;  // after the backend: destroyed before it
   engine.addImportPath("qrc:/qt/qml");
   engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)},
+                               {"library", QVariant::fromValue(library_ok ? &library : nullptr)},
+                               {"games", QVariant::fromValue(library_ok ? &games : nullptr)},
+                               {"settings", QVariant::fromValue(&settings)},
+                               {"libraryError", library_error},
                                {"startFullscreen", parser.isSet(fullscreen)},
                                {"integerScale", !parser.isSet(stretch)}});
   engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
   if (engine.rootObjects().isEmpty()) return 1;
 
-  const QStringList games = parser.positionalArguments();
-  if (!games.isEmpty()) backend.openFile(games.first());
+  const QStringList args = parser.positionalArguments();
+  if (!args.isEmpty()) backend.openFile(args.first());
   return QGuiApplication::exec();
 }

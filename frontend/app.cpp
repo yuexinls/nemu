@@ -24,6 +24,8 @@ Session::Options App::session_options(const Options& o) {
   s.core_options = o.core_options;
   s.threaded = o.threaded;
   s.pace = o.pace;
+  s.organized = o.organized;
+  s.import_beside_game = o.import_beside_game;
   return s;
 }
 

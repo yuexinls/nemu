@@ -8,7 +8,7 @@
 # top-level CMakeLists.txt with -DNEMU_BUILD_QT=ON; needs Qt 6.4 or newer and SDL2
 # (sound and gamepads), which the top level has already found as nemu_sdl_io.
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql)
 qt_standard_project_setup()
 
 # The QML module "Nemu" (Main.qml, Backend, EmulatorView) as a static library,
@@ -20,10 +20,11 @@ qt_add_qml_module(nemu_qt_ui
   RESOURCE_PREFIX /qt/qml
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nemu
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
-  QML_FILES Main.qml
-  SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h)
+  QML_FILES Main.qml LibraryPage.qml
+  SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
+          library.h library.cpp game_list_model.h game_list_model.cpp settings.h)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql)
 
 qt_add_executable(nemu_qt main.cpp)
 set_target_properties(nemu_qt PROPERTIES OUTPUT_NAME nemu-qt WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
@@ -41,6 +42,16 @@ if(TARGET Qt6::Test)
   # that has the "offscreen" plugin this test needs.
   set_target_properties(qt_shell_test PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
+  qt_add_executable(library_test tests/library_test.cpp)
+  target_link_libraries(library_test PRIVATE nemu_qt_ui Qt6::Test)
+  set_target_properties(library_test PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
+  add_test(NAME library_test COMMAND library_test)
+  if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+    set_tests_properties(library_test PROPERTIES
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+  endif()
+
   add_test(NAME qt_shell_test COMMAND qt_shell_test ${PROJECT_SOURCE_DIR}/nes/tests/roms/nestest.nes)
   set_tests_properties(qt_shell_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
   # Windows: the test is not windeployqt'ed; find Qt's DLLs in Qt's own bin folder.

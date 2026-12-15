@@ -17,6 +17,7 @@
 #include "common/state_file.h"
 #include "frontend/bmp.h"
 #include "frontend/frame_pacer.h"
+#include "frontend/paths.h"
 
 namespace emu::frontend {
 
@@ -25,14 +26,16 @@ namespace fs = std::filesystem;
 namespace {
 
 bool read_file(const std::string& path, std::vector<u8>& out) {
-  std::ifstream f(path, std::ios::binary);
+  std::ifstream f(utf8_path(path), std::ios::binary);
   if (!f) return false;
   out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
   return true;
 }
 
 bool write_file(const std::string& path, const std::vector<u8>& data) {
-  std::ofstream f(path, std::ios::binary);
+  std::error_code ec;
+  fs::create_directories(utf8_path(path).parent_path(), ec);  // the data folder's subfolders appear as needed
+  std::ofstream f(utf8_path(path), std::ios::binary);
   if (!f) return false;
   f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
   return static_cast<bool>(f);
@@ -43,8 +46,8 @@ bool write_file(const std::string& path, const std::vector<u8>& data) {
 bool write_file_safely(const std::string& path, const std::vector<u8>& data) {
   const std::string tmp = path + ".tmp";
   std::error_code ec;
-  if (!write_file(tmp, data) || (fs::rename(tmp, path, ec), ec)) {
-    fs::remove(tmp, ec);
+  if (!write_file(tmp, data) || (fs::rename(utf8_path(tmp), utf8_path(path), ec), ec)) {
+    fs::remove(utf8_path(tmp), ec);
     return false;
   }
   return true;
@@ -76,7 +79,9 @@ Session::~Session() {
   do_flush_saves();
 }
 
-std::string Session::game_name() const { return fs::path(game_path_).stem().string(); }
+std::string Session::game_name() const { return utf8_string(utf8_path(game_path_).stem()); }
+
+std::string Session::file_name(const std::string& path) { return utf8_string(utf8_path(path).filename()); }
 
 double Session::frame_rate() const {
   return console_ ? console_->frame_rate() : 1e9 / static_cast<double>(FramePacer::kNtscFramePeriodNs);
@@ -143,20 +148,20 @@ bool Session::load(const std::string& path) {
     error("Cannot open '" + path + "'.");
     return false;
   }
-  const std::string file_name = fs::path(path).filename().string();
+  const std::string file_name = Session::file_name(path);
 
   // Soft patch beside the game: <stem>.bps or <stem>.ips.
   std::string patched_with;
   for (const char* ext : {".bps", ".ips"}) {
-    const fs::path patch_path = fs::path(path).replace_extension(ext);
+    const std::string patch_path = utf8_string(utf8_path(path).replace_extension(ext));
     std::vector<u8> patch;
-    if (!read_file(patch_path.string(), patch)) continue;
+    if (!read_file(patch_path, patch)) continue;
     std::string err;
     if (!apply_patch(data, patch, err)) {
-      error("Cannot apply '" + patch_path.filename().string() + "': " + err);
+      error("Cannot apply '" + Session::file_name(patch_path) + "': " + err);
       return false;
     }
-    patched_with = patch_path.filename().string();
+    patched_with = Session::file_name(patch_path);
     break;
   }
 
@@ -200,8 +205,24 @@ bool Session::load(const std::string& path) {
   }
   audio_.clear_audio();
   message("Loaded " + file_name + (patched_with.empty() ? "" : " (patched with " + patched_with + ")"));
+  import_beside_game();
   read_saves();
   return true;
+}
+
+void Session::close() {
+  if (!has_game()) return;
+  {
+    std::lock_guard<std::mutex> lock(thread_mutex_);
+    thread_.reset();
+  }
+  do_flush_saves();
+  game_path_.clear();
+  saves_.clear();
+  devices_.clear();
+  paused_ = false;
+  fast_forward_ = false;
+  audio_.clear_audio();
 }
 
 void Session::read_saves() {
@@ -212,7 +233,7 @@ void Session::read_saves() {
     const std::string path = save_path(r.file_ext);
     if (read_file(path, file)) {
       if (file.size() > r.size) {
-        message("Ignored " + fs::path(path).filename().string() + ": wrong size");
+        message("Ignored " + file_name(path) + ": wrong size");
       } else {
         std::copy(file.begin(), file.end(), r.data);  // a shorter file fills the start
       }
@@ -234,20 +255,44 @@ void Session::do_flush_saves() {
     if (it->on_disk.size() == r.size && std::equal(it->on_disk.begin(), it->on_disk.end(), r.data)) continue;
     std::vector<u8> now(r.data, r.data + r.size);
     const std::string path = save_path(r.file_ext);
-    if (!write_file_safely(path, now)) message("Could not write " + fs::path(path).filename().string());
+    if (!write_file_safely(path, now)) message("Could not write " + file_name(path));
     it->on_disk = std::move(now);  // also after a failure: retry at the next change, do not nag every second
   }
 }
 
-std::string Session::data_path(const std::string& file_name) const {
-  const fs::path game(game_path_);
-  const fs::path dir = options_.data_dir.empty() ? game.parent_path() : fs::path(options_.data_dir);
-  return (dir / file_name).string();
+std::string Session::data_path(const char* kind, const std::string& name) const {
+  const fs::path game = utf8_path(game_path_);
+  fs::path dir = options_.data_dir.empty() ? game.parent_path() : utf8_path(options_.data_dir);
+  if (options_.organized && !options_.data_dir.empty()) {
+    dir /= kind;
+    if (console_) dir /= utf8_path(console_->system().id);
+  }
+  return utf8_string(dir / utf8_path(name));
+}
+std::string Session::save_path(const std::string& ext) const { return data_path("saves", game_name() + "." + ext); }
+
+std::string Session::state_path(int slot) const {
+  return data_path("states", game_name() + ".state" + std::to_string(slot));
 }
 
-std::string Session::save_path(const std::string& ext) const { return data_path(game_name() + "." + ext); }
-
-std::string Session::state_path(int slot) const { return data_path(game_name() + ".state" + std::to_string(slot)); }
+// The first time a game is played with the data folder, copy its files from
+// beside the game (where Nemu kept them before M12). Copied, not moved: the
+// game's folder may be read-only, and nothing is lost if anything goes wrong.
+void Session::import_beside_game() {
+  if (!options_.organized || !options_.import_beside_game || options_.data_dir.empty()) return;
+  const fs::path beside = utf8_path(game_path_).parent_path();
+  auto import = [&](const std::string& name, const std::string& central) {
+    const fs::path from = beside / utf8_path(name);
+    std::error_code ec;
+    if (!fs::exists(from, ec) || fs::exists(utf8_path(central), ec)) return;
+    fs::create_directories(utf8_path(central).parent_path(), ec);
+    if (!ec && fs::copy_file(from, utf8_path(central), ec) && !ec)
+      message("Imported " + name + " from the game's folder");
+  };
+  for (const MemoryRegion& r : persistent_regions(*console_)) import(game_name() + "." + r.file_ext, save_path(r.file_ext));
+  for (int slot = 1; slot <= kImportSlots; ++slot)
+    import(game_name() + ".state" + std::to_string(slot), state_path(slot));
+}
 
 void Session::set_input(const InputMapper& input) {
   for (size_t port = 0; port < devices_.size(); ++port) {
@@ -383,9 +428,11 @@ void Session::do_screenshot() {
   for (int n = 1; n < 10000; ++n) {
     char name[32];
     std::snprintf(name, sizeof name, "_%03d.bmp", n);
-    const std::string path = data_path(game_name() + name);
-    if (fs::exists(path)) continue;
-    message(write_bmp(path, packed.data(), v.width, v.height) ? "Saved " + fs::path(path).filename().string()
+    const std::string path = data_path("screenshots", game_name() + name);
+    std::error_code ec;
+    if (fs::exists(utf8_path(path), ec)) continue;
+    fs::create_directories(utf8_path(path).parent_path(), ec);
+    message(write_bmp(path, packed.data(), v.width, v.height) ? "Saved " + file_name(path)
                                                                : "Could not save screenshot");
     return;
   }
