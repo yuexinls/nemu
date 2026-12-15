@@ -69,6 +69,8 @@ enum { SDL_CONTROLLER_AXIS_LEFTX = 0, SDL_CONTROLLER_AXIS_LEFTY = 1, SDL_CONTROL
 #define SDL_RENDERER_SOFTWARE 0x00000001u
 #define SDL_RENDERER_ACCELERATED 0x00000002u
 #define SDL_HINT_RENDER_SCALE_QUALITY "SDL_RENDER_SCALE_QUALITY"
+#define SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
+#define SDL_HINT_NO_SIGNAL_HANDLERS "SDL_NO_SIGNAL_HANDLERS"
 #define SDL_PIXELFORMAT_RGB888 0x16161804u
 #define SDL_TEXTUREACCESS_STREAMING 1
 #define SDL_MESSAGEBOX_ERROR 0x00000010u
@@ -106,6 +108,7 @@ typedef struct SDL_AudioSpec {
   void* userdata;
 } SDL_AudioSpec;
 int SDL_InitSubSystem(Uint32 flags);
+Uint32 SDL_WasInit(Uint32 flags);
 SDL_AudioDeviceID SDL_OpenAudioDevice(const char* device, int iscapture, const SDL_AudioSpec* desired,
                                       SDL_AudioSpec* obtained, int allowed_changes);
 void SDL_CloseAudioDevice(SDL_AudioDeviceID dev);
@@ -115,6 +118,7 @@ Uint32 SDL_GetQueuedAudioSize(SDL_AudioDeviceID dev);
 void SDL_ClearQueuedAudio(SDL_AudioDeviceID dev);
 int SDL_Init(Uint32 flags);
 void SDL_Quit(void);
+void SDL_QuitSubSystem(Uint32 flags);
 const char* SDL_GetError(void);
 SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint32 flags);
 void SDL_DestroyWindow(SDL_Window* window);

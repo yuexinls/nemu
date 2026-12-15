@@ -12,6 +12,7 @@
 
 #include "common/console.h"
 #include "common/types.h"
+#include "frontend/audio_output.h"
 #include "frontend/keys.h"
 
 namespace emu::frontend {
@@ -27,7 +28,7 @@ struct Event {
   std::string path;                      // DropFile
 };
 
-class Platform {
+class Platform : public AudioOutput {
  public:
   virtual ~Platform() = default;
 
@@ -41,18 +42,7 @@ class Platform {
   virtual void toggle_fullscreen() = 0;
   virtual void show_error(const std::string& message) = 0;
 
-  // ---- sound (optional: the defaults are a platform without any) ----
-  // In threaded mode queue_audio/audio_queued/clear_audio are called from the
-  // emulation thread too, so they must be thread-safe (SDL's queue API is).
-  // Opens the output for 16-bit interleaved stereo at `rate` Hz; false if there
-  // is no usable audio device (the App then simply stays silent).
-  virtual bool open_audio(int rate) {
-    (void)rate;
-    return false;
-  }
-  virtual void queue_audio(const s16* frames, size_t count) { (void)frames, (void)count; }
-  virtual size_t audio_queued() { return 0; }  // stereo frames not yet played
-  virtual void clear_audio() {}
+  // Sound: see AudioOutput (the defaults are a platform without any).
 };
 
 }  // namespace emu::frontend

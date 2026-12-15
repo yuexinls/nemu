@@ -20,7 +20,23 @@ suite), `blargg3/` (mmc3_test) and `holymapperel/` (Holy Mapperel's `testroms`).
 The accuracy-pass suites go in `nes/tests/roms/blargg4/<suite name>/`, one
 folder per nes-test-roms suite, with any `rom_singles` moved up into it.
 
-## Play a game (needs SDL2)
+## Play a game in the Qt shell (needs Qt 6.4+; SDL2 for sound and gamepads)
+```
+cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+build\frontend\qt\Release\nemu-qt.exe [path\to\game.nes]
+```
+One window with menus (File, Emulation, View, Help); open a game from the File
+menu (Ctrl+O) or drop it on the window. The keys are those of the table below,
+except that Esc only leaves fullscreen and Ctrl+Q quits. On Windows the build
+copies Qt's DLLs, plugins and QML modules beside `nemu-qt.exe` (windeployqt), so
+it starts from Explorer. Options: `--fullscreen`, `--stretch`, `--mute`,
+`--set ID=N`, `--no-pace`, `--help`. Add `-DNEMU_BUILD_FRONTEND=ON` to build the
+SDL program below as well. (`--target nemu_qt` builds only the program, not
+its test `qt_shell_test`; ctest then reports that test as "Not Run".)
+
+## Play a game in the SDL program (needs SDL2)
 ```
 cmake -B build -DNEMU_BUILD_FRONTEND=ON
 cmake --build build --config Release --target nemu

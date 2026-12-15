@@ -5,20 +5,21 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
-// The only file that knows about SDL: a thin translation layer from SDL's
-// windows, events and clock to the frontend's Platform interface. It contains
+// The SDL program's window: a thin translation layer from SDL's window,
+// keyboard, events and clock to the frontend's Platform interface; sound and
+// gamepads are SdlAudio and SdlGamepads, shared with the Qt shell. It contains
 // no emulator logic; everything testable lives in frontend/*.cpp.
-#include <array>
 #include <deque>
+#include <memory>
 #include <stdexcept>
 
 #include "frontend/platform.h"
+#include "frontend/sdl/sdl_audio.h"
+#include "frontend/sdl/sdl_gamepads.h"
 
 struct SDL_Window;
 struct SDL_Renderer;
 struct SDL_Texture;
-struct _SDL_GameController;
-typedef struct _SDL_GameController SDL_GameController;
 union SDL_Event;
 
 namespace emu::frontend {
@@ -50,17 +51,7 @@ class SdlPlatform final : public Platform {
   void clear_audio() override;
 
  private:
-  static constexpr int kMaxPads = 4;
-  struct Stick {
-    bool left = false, right = false, up = false, down = false;
-  };
-
   void translate(const SDL_Event& e);
-  void open_pad(int device_index);
-  void close_pad(int instance_id);
-  int slot_for_instance(int instance_id) const;
-  void stick_axis(int slot, int axis, int value);
-  void queue(Event::Type type, int slot, PadButton button);
 
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;
@@ -68,12 +59,10 @@ class SdlPlatform final : public Platform {
   int texture_w_ = 0, texture_h_ = 0;
   int logical_w_ = 256, logical_h_ = 240;
   u64 frequency_ = 1;
-  u32 audio_device_ = 0;  // SDL_AudioDeviceID; 0 = no sound
 
   std::deque<Event> pending_;
-  std::array<SDL_GameController*, kMaxPads> pads_{};
-  std::array<int, kMaxPads> pad_ids_{};
-  std::array<Stick, kMaxPads> sticks_{};
+  std::unique_ptr<SdlAudio> audio_;
+  std::unique_ptr<SdlGamepads> pads_;
 };
 
 }  // namespace emu::frontend

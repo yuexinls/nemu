@@ -1,0 +1,158 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "common/console.h"
+#include "common/core_registry.h"
+#include "frontend/audio_output.h"
+#include "frontend/emu_thread.h"
+#include "frontend/input_map.h"
+
+namespace emu::frontend {
+
+// A game being played, independent of any user interface: picking the core,
+// patches, battery saves, save states, screenshots, sound, and (optionally)
+// the emulation thread. The SDL program (App) and the Qt shell are both thin
+// layers over this. It reports through two callbacks: on_message for status
+// lines ("State saved (slot 1)"), on_error for failures the user must see.
+//
+// Files, all named after the game "<stem>" and kept in Options::data_dir (or
+// beside the game): battery saves "<stem>.<ext>", one per persistent memory
+// region, written when changed (checked every kSaveRamCheckFrames frames and
+// on load/quit); save states "<stem>.state<slot>" (common/state_file.h);
+// screenshots "<stem>_NNN.bmp". A patch "<stem>.bps" or "<stem>.ips" beside the
+// game is applied in memory when it loads.
+//
+// Sound: each step's samples go to the AudioOutput (nothing while paused,
+// muted or fast-forwarding). The console's output rate is nudged by up to
+// kMaxRateAdjust so that the output's queue hovers around kAudioTargetSeconds;
+// a starved queue is primed with a little silence so it does not crackle.
+//
+// Threaded mode: an EmulationThread runs the console at its frame rate;
+// everything that touches the console runs on it between frames, and frames
+// come out through take_frame(). Without it, the caller runs run_step().
+class Session {
+ public:
+  struct Options {
+    std::string data_dir;   // saves, states, screenshots; empty = beside the game
+    bool mute = false;
+    std::vector<std::pair<std::string, int>> core_options;  // {id, choice}, applied before each load
+    bool threaded = false;
+    bool pace = true;       // threaded mode: hold the console's frame rate (tests turn this off)
+  };
+  static constexpr double kAudioTargetSeconds = 0.05;
+  static constexpr double kMaxRateAdjust = 0.005;
+  static constexpr int kFastForwardFactor = 4;
+  static constexpr int kSaveRamCheckFrames = 60;
+
+  std::function<void(const std::string&)> on_message;
+  std::function<void(const std::string&)> on_error;
+
+  // Runs whatever the registry recognizes; a core is created on the first load
+  // and replaced when a game for another system is loaded.
+  Session(AudioOutput& audio, const CoreRegistry& registry, Options options);
+  // Always runs this one console.
+  Session(AudioOutput& audio, Console& console, Options options);
+  ~Session();
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+
+  // On failure reports through on_error and leaves the previous game running.
+  bool load(const std::string& path);
+  bool has_game() const { return !game_path_.empty(); }
+  const std::string& game_path() const { return game_path_; }
+  std::string game_name() const;  // the file name without folder and extension
+  Console* console() { return console_; }
+  double frame_rate() const;      // of the current core (60.0988 when there is none)
+  const std::vector<DeviceDesc>& devices() const { return devices_; }  // plugged, per port
+
+  void set_input(const InputMapper& input);
+  void set_paused(bool paused);
+  bool paused() const { return paused_; }
+  void set_fast_forward(bool on);
+  bool fast_forward() const { return fast_forward_; }
+  void set_muted(bool muted);
+  bool muted() const { return muted_; }
+  bool audio_available() const { return audio_open_; }
+  double audio_rate_scale() const { return rate_scale_; }
+
+  // Unthreaded: one step (1 frame, or kFastForwardFactor while fast-forwarding)
+  // on the caller's thread, then sound and battery-save upkeep. Nothing when
+  // paused or without a game.
+  void run_step();
+  VideoFrame frame() const;  // unthreaded: the console's current picture (empty without a game)
+
+  // Threaded: the worker runs the steps. Call upkeep() regularly from the
+  // interface's loop (it writes battery saves every kSaveRamCheckFrames steps).
+  bool threaded() const { return thread_ != nullptr; }
+  bool take_frame(FrameCopy& out) { return thread_ && thread_->take_frame(out); }
+  u64 steps() const { return thread_ ? thread_->steps() : 0; }
+  void upkeep();
+
+  // Commands; each reports its outcome through on_message.
+  void reset();
+  void save_state(int slot);
+  void load_state(int slot);
+  void screenshot();
+  void flush_saves();  // writes each battery save that changed
+
+  std::string state_path(int slot) const;
+  std::string save_path(const std::string& ext) const;
+
+ private:
+  struct SaveFile {
+    std::string region_id, ext;
+    std::vector<u8> on_disk;
+  };
+  void message(const std::string& m) {
+    if (on_message) on_message(m);
+  }
+  void error(const std::string& m) {
+    if (on_error) on_error(m);
+  }
+  void on_core(const std::function<void(Console&)>& fn);  // on the worker in threaded mode
+  void start_thread();
+  void open_audio_for(Console& c);
+  void apply_core_options(Console& c);
+  void read_saves();
+  void pump_audio();
+  void do_save_state(int slot);
+  void do_load_state(int slot);
+  void do_screenshot();
+  void do_flush_saves();
+  std::string data_path(const std::string& file_name) const;
+
+  AudioOutput& audio_;
+  const CoreRegistry* registry_ = nullptr;
+  std::unique_ptr<Console> owned_;
+  Console* console_ = nullptr;
+  Options options_;
+  std::vector<DeviceDesc> devices_;
+  std::vector<SaveFile> saves_;
+  std::string game_path_;
+
+  std::atomic<bool> paused_{false};
+  std::atomic<bool> fast_forward_{false};
+  std::atomic<bool> muted_{false};
+  bool audio_open_ = false;
+  int audio_rate_ = 0;
+  double rate_scale_ = 1.0;
+  size_t audio_target_ = 0;
+  std::vector<s16> audio_buf_ = std::vector<s16>(2 * 4096);
+  int frames_since_check_ = 0;
+
+  std::unique_ptr<EmulationThread> thread_;
+  u64 steps_at_flush_ = 0;
+};
+
+}  // namespace emu::frontend

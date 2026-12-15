@@ -68,8 +68,7 @@ test: all
 # Type-checks the SDL glue against tools/mock_sdl/SDL.h (a hand-written stand-in, NOT the
 # real SDL; see the header). Does not link or run anything.
 sdl-syntax-check:
-	$(CXX) -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow -I. -Itools/mock_sdl frontend/sdl/sdl_platform.cpp
-	$(CXX) -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow -I. -Itools/mock_sdl frontend/sdl/main.cpp
+	for f in frontend/sdl/*.cpp; do $(CXX) -std=c++20 -fsyntax-only -Wall -Wextra -Wpedantic -Wshadow -I. -Itools/mock_sdl $$f || exit 1; done
 	@echo "SDL glue type-checks against the mock header"
 
 clean:

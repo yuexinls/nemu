@@ -1,0 +1,369 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "frontend/session.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
+#include "common/patch.h"
+#include "common/state_file.h"
+#include "frontend/bmp.h"
+#include "frontend/frame_pacer.h"
+
+namespace emu::frontend {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+bool read_file(const std::string& path, std::vector<u8>& out) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) return false;
+  out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  return true;
+}
+
+bool write_file(const std::string& path, const std::vector<u8>& data) {
+  std::ofstream f(path, std::ios::binary);
+  if (!f) return false;
+  f.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+  return static_cast<bool>(f);
+}
+
+// Writes a temporary file and renames it over the old one, so a crash or a
+// full disk mid-write cannot destroy the existing file.
+bool write_file_safely(const std::string& path, const std::vector<u8>& data) {
+  const std::string tmp = path + ".tmp";
+  std::error_code ec;
+  if (!write_file(tmp, data) || (fs::rename(tmp, path, ec), ec)) {
+    fs::remove(tmp, ec);
+    return false;
+  }
+  return true;
+}
+
+u64 period_ns(double frame_rate) {
+  return frame_rate > 0 ? static_cast<u64>(1e9 / frame_rate + 0.5) : FramePacer::kNtscFramePeriodNs;
+}
+
+}  // namespace
+
+Session::Session(AudioOutput& audio, const CoreRegistry& registry, Options options)
+    : audio_(audio), registry_(&registry), options_(std::move(options)) {
+  muted_ = options_.mute;
+}
+
+Session::Session(AudioOutput& audio, Console& console, Options options)
+    : audio_(audio), console_(&console), options_(std::move(options)) {
+  muted_ = options_.mute;
+  apply_core_options(console);
+  open_audio_for(console);
+}
+
+Session::~Session() {
+  thread_.reset();  // stops the worker before the saves are written from here
+  do_flush_saves();
+}
+
+std::string Session::game_name() const { return fs::path(game_path_).stem().string(); }
+
+double Session::frame_rate() const {
+  return console_ ? console_->frame_rate() : 1e9 / static_cast<double>(FramePacer::kNtscFramePeriodNs);
+}
+
+void Session::on_core(const std::function<void(Console&)>& fn) {
+  if (!console_) return;
+  if (thread_) thread_->call(fn);
+  else fn(*console_);
+}
+
+void Session::start_thread() {
+  thread_ = std::make_unique<EmulationThread>(*console_, [this](Console&, int) { pump_audio(); });
+  thread_->set_paused(paused_);
+  thread_->set_frames_per_step(fast_forward_ ? kFastForwardFactor : 1);
+  steps_at_flush_ = 0;
+  // Unpaced runs (tests, benchmarks) still give the interface a moment per step.
+  thread_->start(options_.pace ? period_ns(console_->frame_rate()) : 1'000'000);
+}
+
+void Session::apply_core_options(Console& c) {
+  for (const auto& [id, choice] : options_.core_options) c.set_option(id, choice);
+}
+
+void Session::open_audio_for(Console& c) {
+  const int rate = c.audio_sample_rate();
+  if (rate <= 0) {
+    audio_open_ = false;
+    return;
+  }
+  if (rate != audio_rate_) {  // (re)open only when the rate changes
+    audio_rate_ = rate;
+    audio_open_ = audio_.open_audio(rate);
+  }
+  audio_target_ = static_cast<size_t>(rate * kAudioTargetSeconds);
+}
+
+bool Session::load(const std::string& path) {
+  // Loading replaces the machine's state wholesale: do it with the worker
+  // stopped (it is restarted below, or again if the load fails).
+  const bool was_threaded = thread_ != nullptr;
+  thread_.reset();
+  struct Restart {
+    Session& s;
+    bool on;
+    ~Restart() {
+      if (on && s.console_ && s.has_game() && !s.thread_) s.start_thread();
+    }
+  } restart{*this, was_threaded || options_.threaded};
+  do_flush_saves();  // the current game's, before it is replaced
+  std::vector<u8> data;
+  if (!read_file(path, data)) {
+    error("Cannot open '" + path + "'.");
+    return false;
+  }
+  const std::string file_name = fs::path(path).filename().string();
+
+  // Soft patch beside the game: <stem>.bps or <stem>.ips.
+  std::string patched_with;
+  for (const char* ext : {".bps", ".ips"}) {
+    const fs::path patch_path = fs::path(path).replace_extension(ext);
+    std::vector<u8> patch;
+    if (!read_file(patch_path.string(), patch)) continue;
+    std::string err;
+    if (!apply_patch(data, patch, err)) {
+      error("Cannot apply '" + patch_path.filename().string() + "': " + err);
+      return false;
+    }
+    patched_with = patch_path.filename().string();
+    break;
+  }
+
+  // Pick the console: the fixed one, or the registry's choice (a new core
+  // only when the system changes; on failure the old game keeps running).
+  Console* target = console_;
+  std::unique_ptr<Console> fresh;
+  std::string err;
+  if (registry_) {
+    const CoreEntry* entry = registry_->detect(data.data(), data.size(), file_name, err);
+    if (!entry) {
+      error("Cannot load '" + file_name + "': " + err);
+      return false;
+    }
+    if (!console_ || console_->system().id != entry->info.id) {
+      fresh = entry->create();
+      target = fresh.get();
+    }
+  }
+  apply_core_options(*target);
+  if (!target->load(data.data(), data.size(), err)) {
+    error("Cannot load '" + file_name + "': " + err);
+    return false;
+  }
+  if (fresh) {
+    owned_ = std::move(fresh);
+    console_ = owned_.get();
+  }
+
+  game_path_ = path;
+  paused_ = false;
+  devices_.clear();
+  for (const PortDesc& p : console_->ports()) {
+    const int d = console_->plugged(static_cast<int>(devices_.size()));
+    devices_.push_back(d >= 0 && d < static_cast<int>(p.devices.size()) ? p.devices[static_cast<size_t>(d)]
+                                                                         : DeviceDesc{});
+  }
+  frames_since_check_ = 0;
+  open_audio_for(*console_);
+  while (console_->drain_audio(audio_buf_.data(), 4096) > 0) {
+  }
+  audio_.clear_audio();
+  message("Loaded " + file_name + (patched_with.empty() ? "" : " (patched with " + patched_with + ")"));
+  read_saves();
+  return true;
+}
+
+void Session::read_saves() {
+  saves_.clear();
+  for (const MemoryRegion& r : persistent_regions(*console_)) {
+    SaveFile f{r.id, r.file_ext, {}};
+    std::vector<u8> file;
+    const std::string path = save_path(r.file_ext);
+    if (read_file(path, file)) {
+      if (file.size() > r.size) {
+        message("Ignored " + fs::path(path).filename().string() + ": wrong size");
+      } else {
+        std::copy(file.begin(), file.end(), r.data);  // a shorter file fills the start
+      }
+    }
+    f.on_disk.assign(r.data, r.data + r.size);
+    saves_.push_back(std::move(f));
+  }
+}
+
+void Session::flush_saves() {
+  on_core([this](Console&) { do_flush_saves(); });
+}
+
+void Session::do_flush_saves() {
+  if (!has_game() || !console_) return;
+  for (const MemoryRegion& r : persistent_regions(*console_)) {
+    auto it = std::find_if(saves_.begin(), saves_.end(), [&](const SaveFile& f) { return f.region_id == r.id; });
+    if (it == saves_.end()) continue;
+    if (it->on_disk.size() == r.size && std::equal(it->on_disk.begin(), it->on_disk.end(), r.data)) continue;
+    std::vector<u8> now(r.data, r.data + r.size);
+    const std::string path = save_path(r.file_ext);
+    if (!write_file_safely(path, now)) message("Could not write " + fs::path(path).filename().string());
+    it->on_disk = std::move(now);  // also after a failure: retry at the next change, do not nag every second
+  }
+}
+
+std::string Session::data_path(const std::string& file_name) const {
+  const fs::path game(game_path_);
+  const fs::path dir = options_.data_dir.empty() ? game.parent_path() : fs::path(options_.data_dir);
+  return (dir / file_name).string();
+}
+
+std::string Session::save_path(const std::string& ext) const { return data_path(game_name() + "." + ext); }
+
+std::string Session::state_path(int slot) const { return data_path(game_name() + ".state" + std::to_string(slot)); }
+
+void Session::set_input(const InputMapper& input) {
+  for (size_t port = 0; port < devices_.size(); ++port) {
+    const InputState s = input.state(static_cast<int>(port), devices_[port]);
+    if (thread_) thread_->set_input(static_cast<int>(port), s);
+    else if (console_) console_->set_input(static_cast<int>(port), s);
+  }
+}
+
+void Session::set_paused(bool paused) {
+  paused_ = paused;
+  if (thread_) thread_->set_paused(paused);
+}
+
+void Session::set_fast_forward(bool on) {
+  fast_forward_ = on;
+  if (thread_) thread_->set_frames_per_step(on ? kFastForwardFactor : 1);
+}
+
+void Session::set_muted(bool muted) {
+  muted_ = muted;
+  if (muted) audio_.clear_audio();
+}
+
+void Session::pump_audio() {
+  const bool play = audio_open_ && !muted_ && !fast_forward_;
+  if (play && audio_.audio_queued() == 0) {  // starved (start, after a pause): prime it
+    std::vector<s16> silence(2 * (audio_target_ / 2), 0);
+    audio_.queue_audio(silence.data(), audio_target_ / 2);
+  }
+  for (size_t n; (n = console_->drain_audio(audio_buf_.data(), 4096)) > 0;)
+    if (play) audio_.queue_audio(audio_buf_.data(), n);
+  if (!play) return;
+
+  size_t queued = audio_.audio_queued();
+  if (queued > 4 * audio_target_) {  // far behind (the window was dragged, a breakpoint...): skip ahead
+    audio_.clear_audio();
+    queued = 0;
+  }
+  const double err = (static_cast<double>(audio_target_) - static_cast<double>(queued)) /
+                     static_cast<double>(audio_target_);
+  rate_scale_ = 1.0 + kMaxRateAdjust * std::clamp(err, -1.0, 1.0);
+  console_->set_audio_rate_scale(rate_scale_);
+}
+
+void Session::run_step() {
+  if (thread_ || !has_game() || paused_) return;
+  const int frames = fast_forward_ ? kFastForwardFactor : 1;
+  for (int i = 0; i < frames; ++i) console_->run_frame();
+  pump_audio();
+  frames_since_check_ += frames;
+  if (frames_since_check_ >= kSaveRamCheckFrames) {
+    frames_since_check_ = 0;
+    do_flush_saves();
+  }
+}
+
+VideoFrame Session::frame() const { return console_ && has_game() ? console_->video() : VideoFrame{}; }
+
+void Session::upkeep() {
+  if (!thread_) return;
+  const u64 s = thread_->steps();
+  if (s - steps_at_flush_ >= static_cast<u64>(kSaveRamCheckFrames)) {
+    steps_at_flush_ = s;
+    flush_saves();
+  }
+}
+
+void Session::reset() {
+  if (!has_game()) return message("No game loaded");
+  on_core([](Console& c) { c.reset(); });
+  message("Reset");
+}
+
+void Session::save_state(int slot) {
+  if (!has_game()) return message("No game loaded");
+  on_core([this, slot](Console&) { do_save_state(slot); });
+}
+
+void Session::load_state(int slot) {
+  if (!has_game()) return message("No game loaded");
+  on_core([this, slot](Console&) { do_load_state(slot); });
+}
+
+void Session::screenshot() {
+  if (!has_game()) return message("No game loaded");
+  on_core([this](Console&) { do_screenshot(); });
+}
+
+void Session::do_save_state(int slot) {
+  std::vector<u8> payload;
+  console_->save_state(payload);
+  const std::string n = std::to_string(slot);
+  if (payload.empty()) return message("Could not save state to slot " + n);
+  const auto file = write_state_file(console_->system().id, static_cast<u64>(std::time(nullptr)), console_->video(), payload);
+  if (!write_file_safely(state_path(slot), file)) return message("Could not save state to slot " + n);
+  message("State saved (slot " + n + ")");
+}
+
+void Session::do_load_state(int slot) {
+  const std::string n = std::to_string(slot);
+  std::vector<u8> file;
+  if (!read_file(state_path(slot), file)) return message("Slot " + n + " is empty");
+  StateHeader header;
+  std::vector<u8> payload;
+  std::string err;
+  if (!read_state_file(file, header, payload, err)) return message("Could not load slot " + n + ": " + err);
+  if (header.system_id != console_->system().id)
+    return message("Slot " + n + " is a " + header.system_id + " state, not " + console_->system().id);
+  if (!console_->load_state(payload)) return message("Could not load slot " + n + " (wrong game?)");
+  message("State loaded (slot " + n + ")");
+}
+
+void Session::do_screenshot() {
+  const VideoFrame v = console_->video();
+  if (!v.pixels) return message("Could not save screenshot");
+  std::vector<u32> packed;  // write_bmp wants rows back to back
+  for (int y = 0; y < v.height; ++y) {
+    const u32* row = v.pixels + static_cast<size_t>(y) * static_cast<size_t>(v.pitch > 0 ? v.pitch : v.width);
+    packed.insert(packed.end(), row, row + v.width);
+  }
+  for (int n = 1; n < 10000; ++n) {
+    char name[32];
+    std::snprintf(name, sizeof name, "_%03d.bmp", n);
+    const std::string path = data_path(game_name() + name);
+    if (fs::exists(path)) continue;
+    message(write_bmp(path, packed.data(), v.width, v.height) ? "Saved " + fs::path(path).filename().string()
+                                                               : "Could not save screenshot");
+    return;
+  }
+}
+
+}  // namespace emu::frontend

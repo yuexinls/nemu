@@ -46,7 +46,7 @@ target_include_directories(test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 
 # ---- frontend library: App, input mapping, pacing, screenshots. No SDL in here. ----
-add_library(frontend_lib STATIC frontend/app.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp)
+add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(frontend_lib PUBLIC nes_core test_core emu_common emu_warnings Threads::Threads)
@@ -204,12 +204,14 @@ else()
   message(STATUS "Holy Mapperel ROMs not found in ${NEMU_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
 endif()
 
-# ---- the desktop emulator (opt-in: needs SDL2) --------------------------------
-#   cmake -B build -DNEMU_BUILD_FRONTEND=ON            # uses an installed SDL2 (e.g. vcpkg), else downloads SDL2
+# ---- the desktop programs (opt-in) ---------------------------------------------
+#   cmake -B build -DNEMU_BUILD_FRONTEND=ON            # SDL program; uses an installed SDL2 (e.g. vcpkg), else downloads SDL2
 #   cmake -B build -DNEMU_BUILD_FRONTEND=ON -DNEMU_FETCH_SDL=OFF   # installed SDL2 only (no download)
+#   cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.12.1/msvc2022_64   # Qt shell (also uses SDL2)
 option(NEMU_BUILD_FRONTEND "Build the SDL2 desktop frontend (target: nemu)" OFF)
+option(NEMU_BUILD_QT "Build the Qt 6 Quick shell (target: nemu_qt; needs Qt 6.4+ and SDL2)" OFF)
 option(NEMU_FETCH_SDL "If SDL2 is not installed, download and build it" ON)
-if(NEMU_BUILD_FRONTEND)
+if(NEMU_BUILD_FRONTEND OR NEMU_BUILD_QT)
   find_package(SDL2 CONFIG QUIET)
   if(NOT SDL2_FOUND AND NEMU_FETCH_SDL)
     include(FetchContent)
@@ -233,17 +235,31 @@ if(NEMU_BUILD_FRONTEND)
   endforeach()
   if(NOT NEMU_SDL_TARGET)
     message(FATAL_ERROR "SDL2 was not found. Install it (e.g. vcpkg install sdl2) or use -DNEMU_FETCH_SDL=ON, "
-                        "or configure with -DNEMU_BUILD_FRONTEND=OFF.")
+                        "or configure with -DNEMU_BUILD_FRONTEND=OFF -DNEMU_BUILD_QT=OFF.")
   endif()
   message(STATUS "Nemu frontend: using SDL2 target ${NEMU_SDL_TARGET}")
 
-  add_executable(nemu frontend/sdl/main.cpp frontend/sdl/sdl_platform.cpp)
-  target_link_libraries(nemu PRIVATE frontend_lib nes_core ${NEMU_SDL_TARGET})
-  # An installed, dynamic SDL2 needs its DLL beside the executable on Windows.
-  get_target_property(NEMU_SDL_TYPE ${NEMU_SDL_TARGET} TYPE)
-  if(WIN32 AND NEMU_SDL_TYPE STREQUAL "SHARED_LIBRARY" AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
-    add_custom_command(TARGET nemu POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:nemu> $<TARGET_FILE_DIR:nemu>
-      COMMAND_EXPAND_LISTS)
+  # SDL sound and gamepads, without a window: shared by the SDL program and the Qt shell.
+  add_library(nemu_sdl_io STATIC frontend/sdl/sdl_audio.cpp frontend/sdl/sdl_gamepads.cpp)
+  target_link_libraries(nemu_sdl_io PUBLIC frontend_lib ${NEMU_SDL_TARGET})
+
+  add_executable(sdl_io_test frontend/tests/sdl_io_test.cpp)
+  target_link_libraries(sdl_io_test PRIVATE nemu_sdl_io)
+  add_test(NAME sdl_io_test COMMAND sdl_io_test)
+
+  if(NEMU_BUILD_FRONTEND)
+    add_executable(nemu frontend/sdl/main.cpp frontend/sdl/sdl_platform.cpp)
+    target_link_libraries(nemu PRIVATE nemu_sdl_io frontend_lib nes_core ${NEMU_SDL_TARGET})
+    # An installed, dynamic SDL2 needs its DLL beside the executable on Windows.
+    get_target_property(NEMU_SDL_TYPE ${NEMU_SDL_TARGET} TYPE)
+    if(WIN32 AND NEMU_SDL_TYPE STREQUAL "SHARED_LIBRARY" AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.21)
+      add_custom_command(TARGET nemu POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:nemu> $<TARGET_FILE_DIR:nemu>
+        COMMAND_EXPAND_LISTS)
+    endif()
+  endif()
+
+  if(NEMU_BUILD_QT)
+    add_subdirectory(frontend/qt)
   endif()
 endif()

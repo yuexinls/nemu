@@ -3,10 +3,13 @@
 Series goal: C++20 emulators for Nintendo consoles, oldest first. Accuracy-first.
 Currently: **NES**. Constraints of the AI-assisted workflow: no network in the
 sandbox (except package registries), files don't persist between sessions, no
-window can be opened there, no SDL there. CMake is NOT preinstalled but
-`pip install --break-system-packages cmake` works (since M7 the CMake build and
-ctest are verified in the sandbox with GCC). The core is built and verified
-headless; anything needing SDL/MSVC must be confirmed on the user's machine.
+real window can be opened there. CMake is NOT preinstalled but
+`pip install --break-system-packages cmake` works; apt works too (M11:
+`apt-get install qt6-base-dev qt6-declarative-dev libsdl2-dev libgl-dev` plus
+the qml6-module-qtquick-{controls,templates,layouts,window,dialogs},
+qml6-module-qtqml-workerscript and qml6-module-qt-labs-platform packages).
+Everything is built and tested headless there (GCC); anything visible or
+audible, and MSVC, must be confirmed on the user's machine.
 
 ## Status
 | Milestone (original plan numbering) | State |
@@ -20,8 +23,8 @@ headless; anything needing SDL/MSVC must be confirmed on the user's machine.
 | 8. APU audio (pulse/triangle/noise/DMC, mixer, resampler) | done in the sandbox, **SDL audio output not yet heard on Windows** |
 | 9. Accuracy pass (the user's remaining blargg/nes-test-roms suites) | done in the sandbox: 45 more ROM tests, all passing; **not yet run on Windows** |
 | 10. Multi-console foundation (re-planned with the user after M9) | done in the sandbox: Console interface v2, core registry, NES ported, test console, role-based input, save-state file header, IPS/BPS, emulation thread (opt-in); **not yet run on Windows** |
-| 11. Qt 6 Quick shell, playable (next) | not started |
-| 12. Library manager (SQLite, ROMs by hash, artwork) / 13. Integrations (achievements, mods) | not started |
+| 11. Qt 6 Quick shell, playable | done in the sandbox (Qt 6.4, offscreen + software renderer): App split into Session + SDL loop, window-free SDL audio/gamepads, `nemu-qt` (menus, scene-graph picture, drag and drop, toasts); **not yet run on Windows with Qt 6.12** |
+| 12. Library manager (SQLite, ROMs by hash, artwork) (next) / 13. Integrations (achievements, mods) | not started |
 | SNES core | after the v2 interface has settled (may run alongside M11-M13) |
 | Later polish: debugger views, config file, PNG screenshots | not started |
 
@@ -36,7 +39,15 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (164 in ctest with all ROM folders present; 19 without any test ROMs)
+## Tests (164 in ctest with all ROM folders present; 19 without any test ROMs; +1 `sdl_io_test` with either frontend, +1 `qt_shell_test` with the Qt shell)
+- M11 added: `sdl_io_test` (SdlAudio open/queue/clear/reopen and SdlGamepads
+  against real SDL with the dummy audio driver), `qt_shell_test` (the real
+  Main.qml + Backend headless: offscreen platform, software scene graph; a game
+  loaded, the window grabbed and every sampled NES pixel compared exactly with
+  the emulator's frame at 3x; picture_rect() maths incl. 150% screens; Qt key
+  mapping incl. Right Shift; keys through the view, focus loss, Tab
+  fast-forward, shortcuts 1-4/F5/F8/M/P, the error path). Its mutations
+  (linear filtering, no re-upload, dropped key-up) are all killed.
 - M10 added: patch (CRC32 check value, IPS records/RLE/growth/truncation/damage,
   BPS all four commands incl. overlapping target copy, negative offsets,
   multi-byte numbers, every checksum), common (state-file round trip, thumbnail
@@ -208,15 +219,46 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   choice in the frontend is still a TODO.
 
 ## Frontend (frontend/)
-- `frontend/*.cpp` is SDL-free and fully tested: `App` (main loop, hotkeys, states,
-  screenshots, pause, fast-forward x4, pacing at the core's frame rate, patches,
-  battery saves per persistent region, threaded mode), `InputMapper` (keys and
-  pads -> Roles; keyboard and pad 0 -> port 0, pad N -> port N; opposite
-  directions cancel; analog axes; a centred stick follows the D-pad),
-  `FramePacer` (bounded catch-up), `EmulationThread`, `write_bmp`, `cores.cpp`
-  (the one place listing every core). It talks to the outside only through the
-  abstract `Platform` (events incl. PadAxis, present(VideoFrame), clock, sleep,
-  title, fullscreen, errors, audio queue; the audio calls must be thread-safe).
+- `frontend/*.cpp` is SDL- and Qt-free and fully tested. `Session` (session.*,
+  M11) is a game being played, independent of any UI: core choice through the
+  registry, patches, battery saves per persistent region, save states,
+  screenshots, sound pumping with rate control, fast-forward x4, pause, core
+  options and (optionally) the EmulationThread; it reports via on_message /
+  on_error (possibly from the worker thread). It writes to an `AudioOutput`
+  (audio_output.h; must be thread-safe). `App` is the SDL program's loop over a
+  Session: events, hotkeys, title, presentation, pacing, slot. Also
+  `InputMapper` (keys and pads -> Roles; keyboard and pad 0 -> port 0, pad N ->
+  port N; opposite directions cancel; analog axes; a centred stick follows the
+  D-pad), `FramePacer` (bounded catch-up), `EmulationThread`, `write_bmp`,
+  `cores.cpp` (the one place listing every core). `Platform` (events incl.
+  PadAxis, present(VideoFrame), clock, sleep, title, fullscreen, errors) is an
+  AudioOutput too.
+- `frontend/sdl/`: `SdlAudio` (queue API, no window) and `SdlGamepads` (game
+  controller API, no window; `poll()` pumps SDL's queue itself, `translate()`
+  for a program that pumps it) form the library `nemu_sdl_io`, shared by both
+  programs. SdlGamepads tells SDL not to install signal handlers when there is
+  no SDL video (else Ctrl+C would become an unread SDL_QUIT). `SdlPlatform` +
+  `main.cpp` are the SDL program (`nemu`, `-DNEMU_BUILD_FRONTEND=ON`).
+- `frontend/qt/` (M11, `-DNEMU_BUILD_QT=ON`, program `nemu-qt`): a static QML
+  module "Nemu" (library `nemu_qt_ui`, imported with Q_IMPORT_QML_PLUGIN) with
+  `Backend` (QObject over a threaded Session; a 2 ms PreciseTimer polls SDL
+  pads, pushes input, runs upkeep, takes the newest FrameCopy; session
+  messages are re-posted to the GUI thread), `EmulatorView` (QQuickItem: the
+  frame becomes a texture via createTextureFromImage + QSGImageNode, nearest
+  filtering, rect from `picture_rect()`: centred, display shape, whole
+  *physical* pixels unless integerScale is off; it holds the keyboard focus and
+  feeds game keys to the Backend), `qt_keys.h` (Qt key -> Key; Right Shift
+  told apart by native scan code: 0x36 Windows, 62 X11, 0x3C macOS VK), and
+  `Main.qml` (ApplicationWindow, menus that show their keys, window-wide
+  Shortcuts for the hotkeys, DropArea, FileDialog, MessageDialog for errors,
+  toasts, Controls/About dialogs). Style: Fusion unless QT_QUICK_CONTROLS_STYLE
+  is set. QML is compiled at start-up (NO_CACHEGEN): qmlcachegen's C++ trips
+  -Wshadow. Pads are ignored while the window is inactive; focus loss releases
+  everything. Only APIs present in Qt 6.4 (the sandbox) and 6.12 (the user's).
+  Windows: windeployqt runs after each build of nemu_qt; the test is built into
+  its own folder (frontend/qt/tests/<config>) and gets Qt's bin folder on PATH via
+  ENVIRONMENT_MODIFICATION. (In nemu-qt's folder it picked up windeployqt's
+  trimmed Qt: "Could not find the Qt platform plugin offscreen".)
 - Bindings: keyboard arrows/WASD, X=A, Z=B, V=X, C=Y, Q=L, E=R, Return=Start,
   RShift=Select. Pad by position: South=B, East=A, West=Y, North=X (SNES
   layout), shoulders L/R, triggers L2/R2 (> 8000), stick clicks L3/R3. The NES
@@ -228,11 +270,10 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   touches the console goes through EmulationThread::call() (runs on the worker
   between frames; inline when no worker). Loading stops the worker, loads, and
   restarts it. Audio is pumped on the worker. This is the model Qt will use.
-- `frontend/sdl/` (`sdl_platform.cpp`, `main.cpp`) is the ONLY code that touches SDL2:
-  a thin translation layer, ~430 lines incl. main.cpp, opt-in via `-DNEMU_BUILD_FRONTEND=ON`.
-  Verified against real SDL2 on the user's Windows machine (M6). The sandbox has
-  no SDL: `make sdl-syntax-check` type-checks it against `tools/mock_sdl/SDL.h`,
-  a hand-written stand-in: it catches typos, not API misuse.
+- Only `frontend/sdl/` touches SDL2, only `frontend/qt/` touches Qt. Since M11
+  the sandbox has real SDL 2.30 and Qt 6.4 (apt), so both programs are built
+  and run headless there (SDL dummy drivers, Qt offscreen); `make
+  sdl-syntax-check` (against `tools/mock_sdl/SDL.h`) remains for quick checks.
 - (All of the following were eyeballed and confirmed by the user.) Things checked on first real run: window opens at 3x, picture is crisp and not
   blurred, keyboard + gamepad work, no tearing/stutter, title shows ~60.1 fps,
   drag-and-drop loads, F5/F8 round trip, F12 writes a .bmp beside the ROM, closing
@@ -318,6 +359,11 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
   overflow dot, last $2007 read).
 
 ## Known gaps / TODOs
+- M11 leftovers: the Qt shell has no settings persistence yet (window size,
+  slot, integer scaling, mute), no recent-files list, no key/pad remapping UI,
+  no gamepad hotkeys; a new texture is created per frame (fine at NES sizes;
+  revisit for SNES hi-res); frames are taken on a 2 ms timer rather than on
+  vsync. The SDL program stays as the fallback and test bed.
 - M10 leftovers: no UI for choosing what is plugged into a port (the interface
   has plug(); the SDL frontend always uses device 0); no per-game options file
   (only --set on the command line); threaded mode is opt-in until tried on real
@@ -351,7 +397,8 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
 ## Environment (user's machine)
 Windows, MSVC/Visual Studio generator (multi-config), project path contains
-spaces (OneDrive). Consequences: use CMake, not the Makefile (POSIX-only);
+spaces (OneDrive). Qt 6.12.1 (MSVC 2022 64-bit, online installer) at
+`C:\Qt\6.12.1\msvc2022_64`: pass it as `-DCMAKE_PREFIX_PATH`. Consequences: use CMake, not the Makefile (POSIX-only);
 ctest needs `-C <config>` (without it ctest prints "Test Passed" with
 `Command: NOT_AVAILABLE`: nothing ran); avoid shell-isms in build files; the SDL2
 frontend must be set up for Windows (vcpkg or SDL2 dev package via CMake).
@@ -367,7 +414,11 @@ renderer drop: 55/60 SEGFAULT). Fix: delete `build/` (or `cmake --build build
 Diagnostic: run `nestest_runner` directly; a stale build usually crashes at once.
 
 ## Build / test
-    # Windows / any generator (primary). To also build the emulator app:
+    # Windows, the Qt shell:
+    #   cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
+    #   cmake --build build --config Release ;  build\frontend\qt\Release\nemu-qt.exe
+    #   (building only --target nemu_qt leaves qt_shell_test unbuilt: ctest says "Not Run")
+    # Windows / any generator (primary). To also build the SDL program:
     #   cmake -B build -DNEMU_BUILD_FRONTEND=ON   (downloads+builds SDL2 unless it is installed)
     #   cmake --build build --config Release --target nemu ;  build\Release\nemu.exe game.nes
     # Windows / any generator, tests only:
