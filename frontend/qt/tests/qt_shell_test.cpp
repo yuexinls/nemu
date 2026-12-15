@@ -272,17 +272,32 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
-  {  // the controls page draws the controller (its 14 paths) and its boxes
+  {  // the controls page draws the controller (an SVG image, loaded) and its boxes; SNES too
     if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 2);
     auto* drawing = window->findChild<QQuickItem*>("controllerDrawing");
     CHECK(drawing && wait_for([&] { return drawing->isVisible(); }));
-    window->resize(900, 720);
+    CHECK(wait_for([&] { return drawing->property("status").toInt() == 1; }));  // Image.Ready: the SVG plugin is there
+    CHECK(drawing->property("source").toString().endsWith("nes-controller.svg"));
+    window->resize(900, 760);
     QTest::qWait(400);
     window->grabWindow().save("/tmp/ctl_svg.png");
     backend.startCapture(static_cast<int>(emu::Role::B), false);
     QTest::qWait(200);
     window->grabWindow().save("/tmp/ctl_svg_capture.png");
     backend.cancelCapture();
+    auto* choice = window->findChild<QObject*>("controllerChoice");
+    CHECK(choice != nullptr);
+    if (choice) {
+      choice->setProperty("currentIndex", 1);
+      CHECK(wait_for([&] {
+        return drawing->property("source").toString().endsWith("snes-controller.svg") && drawing->property("status").toInt() == 1;
+      }));
+      backend.startCapture(static_cast<int>(emu::Role::X), false);
+      QTest::qWait(300);
+      window->grabWindow().save("/tmp/ctl_snes.png");
+      backend.cancelCapture();
+      choice->setProperty("currentIndex", 0);
+    }
   }
   {  // Credits: the drawing's author and licence
     auto* credits = window->findChild<QObject*>("creditsDialog");
@@ -290,8 +305,11 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     if (credits) {
       QMetaObject::invokeMethod(credits, "open");
       auto* line = window->findChild<QObject*>("controllerCredit");
-      CHECK(line && line->property("text").toString().contains("Alex Martynov") &&
-            line->property("text").toString().contains("CC BY"));
+      CHECK(line && line->property("text").toString().contains("Fant0men") &&
+            line->property("text").toString().contains("CC BY-SA 3.0"));
+      auto* snes_line = window->findChild<QObject*>("snesControllerCredit");
+      CHECK(snes_line && snes_line->property("text").toString().contains("DhulKarnain") &&
+            snes_line->property("text").toString().contains("Drilnoth") && snes_line->property("text").toString().contains("CC0"));
       QTest::qWait(300);
       window->grabWindow().save("/tmp/credits.png");
       QMetaObject::invokeMethod(credits, "close");

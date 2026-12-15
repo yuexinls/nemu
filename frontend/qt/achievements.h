@@ -48,7 +48,7 @@ class Achievements : public QObject {
   Q_PROPERTY(int totalCount READ totalCount NOTIFY progressChanged)
 
  public:
-  static constexpr const char* kVersion = "0.13.0";
+  static constexpr const char* kVersion = "0.4.0";  // (the release: v0.4.0-alpha)
   // The network, replaceable for tests: send `post` (empty: GET) to `url`,
   // then call `done` on the GUI thread with the HTTP status (-2: no answer) and body.
   using Done = std::function<void(int status, const QByteArray& body)>;

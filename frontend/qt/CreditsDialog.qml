@@ -31,10 +31,18 @@ Dialog {
         Label { text: qsTr("Artwork"); font.bold: true }
         Entry {
             objectName: "controllerCredit"
-            text: "Controller drawing: <i>Nes Controller SVG Vector</i> by "
-                  + "<a href=\"https://www.svgrepo.com/author/Alex%20Martynov/\">Alex Martynov</a>, via "
-                  + "<a href=\"https://www.svgrepo.com/\">SVG Repo</a>, licensed "
-                  + "<a href=\"https://www.svgrepo.com/page/licensing/\">CC BY</a>. Recoloured to match the theme."
+            text: "NES controller: <i>Nes controller.svg</i> by "
+                  + "<a href=\"https://commons.wikimedia.org/w/index.php?title=User:Fant0men&action=edit&redlink=1\">Fant0men</a>, via "
+                  + "<a href=\"https://commons.wikimedia.org/wiki/File:Nes_controller.svg\">Wikimedia Commons</a>, licensed "
+                  + "<a href=\"https://creativecommons.org/licenses/by-sa/3.0/\">CC BY-SA 3.0</a>. "
+                  + "Logo removed; the changed drawing is under the same licence."
+        }
+        Entry {
+            objectName: "snesControllerCredit"
+            text: "SNES controller: <i>SNES controller.svg</i> by Open Clip Art Library user DhulKarnain, "
+                  + "uploaded to <a href=\"https://commons.wikimedia.org/wiki/File:SNES_controller.svg\">Wikimedia Commons</a> by "
+                  + "<a href=\"https://commons.wikimedia.org/wiki/User:Drilnoth\">Drilnoth</a>, "
+                  + "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>."
         }
         Label { text: qsTr("Built with"); font.bold: true; Layout.topMargin: 6 }
         Entry { text: "<a href=\"https://www.qt.io/\">Qt 6</a> (LGPL v3)" }

@@ -20,7 +20,7 @@ suite), `blargg3/` (mmc3_test) and `holymapperel/` (Holy Mapperel's `testroms`).
 The accuracy-pass suites go in `nes/tests/roms/blargg4/<suite name>/`, one
 folder per nes-test-roms suite, with any `rom_singles` moved up into it.
 
-## Play a game in the Qt shell (needs Qt 6.4+; SDL2 for sound and gamepads)
+## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
 ```
 cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
 cmake --build build --config Release --parallel
@@ -31,6 +31,10 @@ After updating the sources, configure first (`cmake -B build`), then build:
 with `--parallel`, a build that has to re-run CMake itself may run it in several
 projects at once, which can fail with "MSB8066 Custom build for ...CMakeLists.txt"
 (running the build again gets past it).
+
+Qt SVG draws the controllers on the Controls page. It normally comes with the
+Qt kit; if CMake reports `Qt6Svg` missing, add "Qt SVG" for the kit in the Qt
+Maintenance Tool.
 
 Build speed: `--parallel` builds several projects at once, and each project
 compiles its files in parallel (/MP). A rebuild after changes only recompiles

@@ -8,7 +8,9 @@
 # top-level CMakeLists.txt with -DNEMU_BUILD_QT=ON; needs Qt 6.4 or newer and SDL2
 # (sound and gamepads), which the top level has already found as nemu_sdl_io.
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network)  # (+ the QtQuick.Shapes QML module, part of Qt Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg)  # (+ the QtQuick.Shapes QML module, part of Qt Quick)
+# (Svg: the controller drawings on the Controls page are SVG images; linking it also
+# makes windeployqt bring the SVG image plugin.)
 qt_standard_project_setup()
 
 # rcheevos (RetroAchievements' client library, MIT), pinned to a release. Set
@@ -46,14 +48,14 @@ qt_add_qml_module(nemu_qt_ui
   RESOURCE_PREFIX /qt/qml
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nemu
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
-  RESOURCES icons/nemu.png
+  RESOURCES icons/nemu.png art/nes-controller.svg art/snes-controller.svg
   QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml ControllerMap.qml AchievementCard.qml ScreenshotsPage.qml CreditsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
           screenshots.h screenshots.cpp)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network rcheevos)
+target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network Qt6::Svg rcheevos)
 
 qt_add_executable(nemu_qt main.cpp)
 if(WIN32)

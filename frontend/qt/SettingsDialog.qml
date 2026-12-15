@@ -99,6 +99,15 @@ Dialog {
                         onCurrentIndexChanged: dialog.backend.cancelCapture()
                     }
                     Item { Layout.fillWidth: true }
+                    ComboBox {
+                        id: controller
+                        objectName: "controllerChoice"
+                        visible: !allButtons.checked
+                        model: [qsTr("NES controller"), qsTr("SNES controller")]
+                        // (The controller of the game being played, at first.)
+                        currentIndex: dialog.backend.systemId === "snes" ? 1 : 0
+                        onActivated: dialog.backend.cancelCapture()
+                    }
                     ToolButton { id: allButtons; objectName: "allButtons"; text: qsTr("All buttons"); checkable: true }
                 }
                 ControllerMap {
@@ -107,6 +116,7 @@ Dialog {
                     Layout.alignment: Qt.AlignHCenter
                     backend: dialog.backend
                     pad: device.currentIndex === 1
+                    system: controller.currentIndex === 1 ? "snes" : "nes"
                 }
                 ListView {
                     id: roles

@@ -167,6 +167,11 @@ QString Backend::systemName() const {
   return c && hasGame() ? QString::fromStdString(c->system().name) : QString();
 }
 
+QString Backend::systemId() const {
+  Console* c = const_cast<Session&>(session_).console();
+  return c && hasGame() ? QString::fromStdString(c->system().id) : QString();
+}
+
 bool Backend::openUrl(const QUrl& url) {
   return openFile(url.isLocalFile() ? url.toLocalFile() : url.toString());
 }

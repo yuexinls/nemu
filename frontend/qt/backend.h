@@ -46,6 +46,7 @@ class Backend : public QObject {
   Q_PROPERTY(bool hasGame READ hasGame NOTIFY gameChanged)
   Q_PROPERTY(QString gameName READ gameName NOTIFY gameChanged)
   Q_PROPERTY(QString systemName READ systemName NOTIFY gameChanged)
+  Q_PROPERTY(QString systemId READ systemId NOTIFY gameChanged)  // "nes", ... ("" with no game)
   Q_PROPERTY(QStringList nameFilters READ nameFilters CONSTANT)
   Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
   Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
@@ -90,6 +91,7 @@ class Backend : public QObject {
   bool hasGame() const { return session_.has_game(); }
   QString gameName() const { return QString::fromStdString(session_.game_name()); }
   QString systemName() const;
+  QString systemId() const;
   QStringList nameFilters() const { return name_filters_; }
   bool paused() const { return session_.paused(); }
   void setPaused(bool paused);
