@@ -48,6 +48,39 @@ Metadata::Metadata(Library* library, const QString& data_dir, Sources sources, Q
   debounce_.setInterval(200);  // a scan or a burst of updates: look once
   connect(&debounce_, &QTimer::timeout, this, &Metadata::refresh);
   if (library_) connect(library_, &Library::gamesChanged, &debounce_, qOverload<>(&QTimer::start));
+  if (library_) connect(library_, &Library::badgesWanted, this, &Metadata::fetchBadges);
+  badges_saved_.setSingleShot(true);
+  badges_saved_.setInterval(300);
+  connect(&badges_saved_, &QTimer::timeout, this, [this] {
+    if (library_) library_->badgesSaved();
+  });
+}
+
+void Metadata::fetchBadges(const QStringList& urls) {
+  for (const QString& url : urls) {
+    if (!library_ || badges_in_flight_.contains(url)) continue;
+    const QString file = library_->badgeFile(url);
+    if (file.isEmpty() || QFileInfo::exists(file)) continue;
+    badges_in_flight_.insert(url);
+    QNetworkReply* reply = net_.get(request(QUrl(url)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, file] {
+      reply->deleteLater();
+      badges_in_flight_.remove(url);
+      const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+      QImage img;
+      if (!data.isEmpty() && img.loadFromData(data)) {
+        QDir().mkpath(QFileInfo(file).absolutePath());
+        QFile f(file + ".part");  // (renamed when complete: never a half-written badge)
+        if (f.open(QIODevice::WriteOnly) && f.write(data) == data.size()) {
+          f.close();
+          QFile::remove(file);
+          if (QFile::rename(file + ".part", file)) badges_saved_.start();
+        }
+      }  // (failures: asked again the next time the game's list is stored)
+      emit busyChanged();
+    });
+  }
+  emit busyChanged();
 }
 
 void Metadata::setEnabled(bool on) {
@@ -206,7 +239,7 @@ bool Metadata::waitIdle(int ms) {
   t.start();
   while (t.elapsed() < ms) {
     QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
-    if (!busy() && !debounce_.isActive()) return true;
+    if (!busy() && !debounce_.isActive() && !badges_saved_.isActive()) return true;
   }
   return false;
 }

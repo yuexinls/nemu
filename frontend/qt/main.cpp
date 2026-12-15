@@ -24,7 +24,6 @@
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
 #include "frontend/qt/metadata.h"
-#include "frontend/qt/network_cache.h"
 #include "frontend/qt/screenshots.h"
 #include "frontend/qt/settings.h"
 #include "frontend/sdl/sdl_audio.h"
@@ -111,8 +110,6 @@ int main(int argc, char** argv) {
   }
 
   QQmlApplicationEngine engine;  // after the backend: destroyed before it
-  CachingNetworkFactory network(QDir(data_dir).filePath("cache/network"));  // (badges)
-  engine.setNetworkAccessManagerFactory(&network);
   engine.addImportPath("qrc:/qt/qml");
   engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)},
                                {"library", QVariant::fromValue(library_ok ? &library : nullptr)},

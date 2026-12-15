@@ -261,6 +261,9 @@ void Achievements::loadFailed() { frames_on_ = has_game_; }
 void Achievements::startGame(const QString& system_id, const QString& path, bool modded) {
   frames_on_ = false;
   has_game_ = false;
+  // The game is no longer active *before* its list goes: whoever keeps the list on
+  // a signal (the library) must never see an active game with an empty list.
+  game_active_ = false;
   rc_client_unload_game(client_);
   unlocked_ = total_ = 0;
   emit progressChanged();
@@ -303,10 +306,12 @@ void Achievements::startGame(const QString& system_id, const QString& path, bool
 void Achievements::stopGame() {
   frames_on_ = false;
   has_game_ = false;
+  const bool was_active = game_active_;
+  game_active_ = false;  // (before the list goes: see startGame)
   rc_client_unload_game(client_);
   unlocked_ = total_ = 0;
   emit progressChanged();
-  if (game_active_ || !game_status_.isEmpty()) setGame(false, QString());
+  if (was_active || !game_status_.isEmpty()) setGame(false, QString());
 }
 
 void Achievements::reset() { rc_client_reset(client_); }

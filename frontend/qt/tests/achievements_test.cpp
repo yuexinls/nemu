@@ -139,6 +139,32 @@ int main(int argc, char** argv) {
   list = a.achievementList();
   CHECK(list[0].toMap().value("title").toString() == "Fifty" && list[0].toMap().value("unlocked").toBool());  // unlocked first
 
+  // Closing the game or starting another: whenever the game reads as active its list is
+  // there (the library keeps the list on these signals; an empty one would replace it).
+  int active_but_empty = 0;
+  auto watch = [&] {
+    if (a.gameActive() && a.achievementList().isEmpty()) ++active_but_empty;
+  };
+  QMetaObject::Connection w1 = QObject::connect(&a, &Achievements::progressChanged, watch);
+  QMetaObject::Connection w2 = QObject::connect(&a, &Achievements::gameChanged, watch);
+  a.stopGame();
+  CHECK(!a.gameActive() && active_but_empty == 0);
+  a.startGame("nes", QString::fromStdString(game), false);
+  CHECK(wait_for([&] {
+    session.run_step();
+    return a.gameActive();
+  }));
+  a.startGame("nes", QString::fromStdString(game), false);  // (another game while one is active)
+  CHECK(!a.gameActive());
+  CHECK(wait_for([&] {
+    session.run_step();
+    return a.gameActive();
+  }));
+  a.stopGame();
+  CHECK(active_but_empty == 0);
+  QObject::disconnect(w1);
+  QObject::disconnect(w2);
+
   // Mods on, an unsupported console, an unknown game: achievements stay off.
   a.startGame("nes", QString::fromStdString(game), true);
   CHECK(!a.gameActive() && a.gameStatus().contains("mods"));

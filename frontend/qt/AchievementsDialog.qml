@@ -24,7 +24,12 @@ Dialog {
     readonly property bool live: hash === "" || (backend !== null && hash === backend.gameHash && achievements.gameActive)
     readonly property int unlockedCount: items.filter(a => a.unlocked).length
 
-    function reload() { items = live ? achievements.achievementList() : (library ? library.storedAchievements(hash) : []) }
+    function reload() {
+        if (!live) { items = library ? library.storedAchievements(hash) : []; return }
+        const list = achievements.achievementList()  // badges: the saved files when there are
+        if (library) for (const a of list) a.badge = library.localBadge(a.badge)
+        items = list
+    }
 
     title: gameTitle !== "" ? qsTr("Achievements · %1").arg(gameTitle) : qsTr("Achievements")
     modal: true

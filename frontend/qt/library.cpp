@@ -354,7 +354,7 @@ QVector<LibraryGame> Library::games() const {
   a.exec("SELECT hash, badge_unlocked FROM ra_achievements WHERE unlocked = 1 ORDER BY unlock_time DESC, position");
   while (a.next()) {
     QStringList& list = badges[a.value(0).toString()];
-    if (list.size() < kBadgePreview) list << a.value(1).toString();
+    if (list.size() < kBadgePreview) list << localBadge(a.value(1).toString());
   }
   QSqlQuery q(db);
   q.exec("SELECT g.hash, g.system, g.added, g.favorite, g.hidden, g.snapshot_time, MIN(f.path), "
@@ -496,6 +496,24 @@ void Library::storeAchievements(const QString& hash, const QVariantList& list) {
   }
   db.commit();
   emit gamesChanged();
+  QStringList wanted;
+  for (const QVariant& v : list)
+    for (const char* key : {"badgeUnlocked", "badgeLocked"}) {
+      const QString url = v.toMap().value(key).toString();
+      if (!url.isEmpty() && !QFileInfo::exists(badgeFile(url)) && !wanted.contains(url)) wanted << url;
+    }
+  if (!wanted.isEmpty()) emit badgesWanted(wanted);
+}
+
+QString Library::badgeFile(const QString& url) const {
+  const QString name = QUrl(url).fileName();
+  return name.isEmpty() ? QString() : QDir(data_dir_).filePath("badges/" + name);
+}
+
+QString Library::localBadge(const QString& url) const {
+  if (url.isEmpty()) return url;
+  const QString file = badgeFile(url);
+  return !file.isEmpty() && QFileInfo::exists(file) ? QUrl::fromLocalFile(file).toString() : url;
 }
 
 QVariantList Library::storedAchievements(const QString& hash) const {
@@ -511,7 +529,7 @@ QVariantList Library::storedAchievements(const QString& hash) const {
                        {"title", q.value(1)},
                        {"description", q.value(2)},
                        {"points", q.value(3)},
-                       {"badge", unlocked ? q.value(4) : q.value(5)},
+                       {"badge", localBadge((unlocked ? q.value(4) : q.value(5)).toString())},
                        {"unlocked", unlocked},
                        {"unlockTime", q.value(7)},
                        {"progress", QString()}};

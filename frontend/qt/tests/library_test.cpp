@@ -357,6 +357,32 @@ int main(int argc, char** argv) {
     CHECK(stored.last().toMap().value("badge") == "http://b/8_lock.png" && !stored.last().toMap().value("unlocked").toBool());
     lib.storeAchievements(hash, list.mid(0, 2));  // replaced, not added to
     CHECK(lib.storedAchievements(hash).size() == 2);
+
+    // Badges become files in the data folder (from a "server" folder here), and the
+    // library then points at those files: shown offline, never fetched twice.
+    const QString server = tmp.filePath("badge_server");
+    QDir().mkpath(server);
+    QVariantList withBadges;
+    for (int i = 1; i <= 3; ++i) {
+      QImage b(16, 16, QImage::Format_RGB32);
+      b.fill(QColor(40 * i, 80, 120));
+      CHECK(b.save(server + "/" + QString::number(500 + i) + ".png"));
+      CHECK(b.save(server + "/" + QString::number(500 + i) + "_lock.png"));
+      withBadges << QVariantMap{{"id", i}, {"title", "B" + QString::number(i)}, {"points", 1}, {"unlocked", i <= 2},
+                                {"unlockTime", 10 + i},
+                                {"badgeUnlocked", QUrl::fromLocalFile(server + "/" + QString::number(500 + i) + ".png").toString()},
+                                {"badgeLocked", QUrl::fromLocalFile(server + "/" + QString::number(500 + i) + "_lock.png").toString()}};
+    }
+    Metadata meta(&lib, data4, Metadata::Sources{});
+    meta.setEnabled(false);  // (badges come regardless: they belong to achievements, not box art)
+    lib.storeAchievements(hash, withBadges);
+    CHECK(meta.waitIdle());
+    CHECK(QFile::exists(data4 + "/badges/502.png") && QFile::exists(data4 + "/badges/503_lock.png"));
+    CHECK(model.data(model.index(0), GameListModel::AchBadgesRole).toStringList().value(0) ==
+          QUrl::fromLocalFile(data4 + "/badges/502.png").toString());
+    CHECK(lib.localBadge("https://media.example/Badge/502.png") == QUrl::fromLocalFile(data4 + "/badges/502.png").toString());
+    CHECK(lib.localBadge("https://media.example/Badge/999.png") == "https://media.example/Badge/999.png");  // not saved: the URL
+    CHECK(lib.storedAchievements(hash).last().toMap().value("badge").toString().endsWith("/badges/503_lock.png"));
   }
 
   {  // A scan running when the library goes away is cancelled cleanly.

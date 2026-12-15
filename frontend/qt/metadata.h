@@ -57,7 +57,7 @@ class Metadata : public QObject {
 
   bool enabled() const { return enabled_; }
   void setEnabled(bool on);
-  bool busy() const { return !queue_.empty() || active_ > 0 || !db_loading_.isEmpty(); }
+  bool busy() const { return !queue_.empty() || active_ > 0 || !db_loading_.isEmpty() || !badges_in_flight_.isEmpty(); }
 
   // libretro's name for a system ("Nintendo - Nintendo Entertainment System"), or "".
   static QString libretroSystem(const QString& system_id);
@@ -68,6 +68,10 @@ class Metadata : public QObject {
 
   // Look at the library now (it also happens by itself after each change).
   Q_INVOKABLE void refresh();
+  // Achievement badges (Library::badgesWanted): saved as Library::badgeFile().
+  // Independent of enabled(): they belong to the achievements the user signed in for.
+  void fetchBadges(const QStringList& urls);
+
   // For tests: run until nothing is left to do (or `ms` passed).
   bool waitIdle(int ms = 10000);
 
@@ -96,6 +100,8 @@ class Metadata : public QObject {
   std::deque<Job> queue_;
   QSet<QString> queued_;  // hashes waiting or being fetched
   int active_ = 0;
+  QSet<QString> badges_in_flight_;
+  QTimer badges_saved_;  // one library refresh for a burst of badges
 };
 
 }  // namespace emu::frontend

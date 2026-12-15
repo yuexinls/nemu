@@ -232,8 +232,11 @@ void Backend::setAchievements(Achievements* achievements) {
   achievements_ = achievements;
   // Keep each game's list in the library (the library shows it with no game running).
   auto keep = [this] {
-    if (achievements_ && achievements_->gameActive() && library_ && !game_hash_.isEmpty())
-      library_->storeAchievements(game_hash_, achievements_->achievementList());
+    if (!achievements_ || !achievements_->gameActive() || !library_ || game_hash_.isEmpty()) return;
+    // An active game always has achievements: an empty list means one is being unloaded,
+    // and must not replace the list the library keeps.
+    const QVariantList list = achievements_->achievementList();
+    if (!list.isEmpty()) library_->storeAchievements(game_hash_, list);
   };
   connect(achievements, &Achievements::progressChanged, this, keep);
   connect(achievements, &Achievements::gameChanged, this, keep);

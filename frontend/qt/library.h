@@ -131,6 +131,12 @@ class Library : public QObject {
   static constexpr int kBadgePreview = 5;
   void storeAchievements(const QString& hash, const QVariantList& list);
   Q_INVOKABLE QVariantList storedAchievements(const QString& hash) const;
+  // Badges are kept as files in <data>/badges/ (downloaded by Metadata after
+  // storeAchievements asks for them): the local file's URL when there is one,
+  // else `url` itself.
+  Q_INVOKABLE QString localBadge(const QString& url) const;
+  QString badgeFile(const QString& url) const;
+  void badgesSaved() { emit gamesChanged(); }
   void noteSnapshot(const QString& hash);  // a new snapshot was written: the list shows it
 
   // Hash and system of a game file's contents (any thread).
@@ -140,6 +146,7 @@ class Library : public QObject {
   void gamesChanged();
   void foldersChanged();
   void cheatsChanged(const QString& hash);
+  void badgesWanted(const QStringList& urls);  // badge images not on disk yet
   void modsChanged(const QString& hash);
   void scanningChanged();
   void scanProgress(int files);
