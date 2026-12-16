@@ -60,6 +60,15 @@ Dialog {
                     checked: dialog.view.smoothPixels
                     onToggled: dialog.view.smoothPixels = checked
                 }
+                CheckBox {
+                    objectName: "noSpriteLimit"
+                    text: qsTr("No sprite limit (NES: less flicker)")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Draws every sprite instead of the hardware's 8 per line. Only the picture changes: games run exactly the same.")
+                    checked: dialog.backend.noSpriteLimit
+                    onToggled: dialog.backend.noSpriteLimit = checked
+                }
                 Item { Layout.fillHeight: true }
             }
 

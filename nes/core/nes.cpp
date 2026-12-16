@@ -124,12 +124,21 @@ std::vector<OptionDesc> Nes::options() const {
            "MMC3 IRQ counter",
            {"Revision B (most boards)", "Revision A (original MMC3)"},
            options_.mmc3_old_irq ? 1 : 0,
-           true}};
+           true},
+          {"sprite_limit",
+           "Sprites per line",
+           {"8 (as the hardware)", "No limit (less flicker)"},
+           bus_.ppu().sprite_limit() ? 0 : 1,
+           false}};
 }
 
 bool Nes::set_option(const std::string& id, int choice) {
   if (id == "mmc3_irq" && (choice == 0 || choice == 1)) {
     options_.mmc3_old_irq = choice == 1;
+    return true;
+  }
+  if (id == "sprite_limit" && (choice == 0 || choice == 1)) {
+    bus_.ppu().set_sprite_limit(choice == 0);
     return true;
   }
   return false;

@@ -77,6 +77,16 @@ int main(int argc, char** argv) {
   CHECK(!parse_cheat("nes", "0075:109", ram, out, err));  // value > FF
   CHECK(!parse_cheat("nes", "zz:01", ram, out, err));
   CHECK(!parse_cheat("test", "SXIOPO", ram, out, err));  // Game Genie is NES only
+  {  // SNES: Pro Action Replay codes and 24-bit addresses
+    const std::vector<MemoryRegion> wram = {{"wram", "Work RAM", nullptr, 0x20000, false, "", true, 0x7E0000}};
+    CHECK(parse_cheat("snes", "7E0DBF09 80A123EA 7F0000:42", wram, out, err));
+    CHECK(out.size() == 3);
+    CHECK(out[0] == (Cheat{Cheat::Kind::RamWrite, 0x7E0DBF, 0x09, -1}));
+    CHECK(out[1] == (Cheat{Cheat::Kind::ReadPatch, 0x80A123, 0xEA, -1}));  // ROM: a read patch
+    CHECK(out[2] == (Cheat{Cheat::Kind::RamWrite, 0x7F0000, 0x42, -1}));
+    CHECK(!parse_cheat("snes", "DD62-6DAD", wram, out, err) && err.find("Pro Action Replay") != std::string::npos);
+    CHECK(!parse_cheat("nes", "7E0DBF09", ram, out, err));  // (PAR is the SNES's)
+  }
 
   if (argc < 2) return test_exit_code("cheats_test");
   // The NES's read hook: reads of $C000 (nestest's first byte) change; compare honoured.

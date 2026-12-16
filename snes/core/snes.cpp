@@ -38,7 +38,7 @@ void Snes::run_frame() {
   apu_.catch_up(cpu_.clock());
 }
 
-u8 Snes::read_a(u32 addr, u8 open_bus) {
+u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
   const u32 bank = addr >> 16, a = addr & 0xFFFF;
   if (bank == 0x7E || bank == 0x7F) return wram_[(bank & 1) << 16 | a];
   if (!(bank & 0x40)) {  // banks $00-$3F, $80-$BF: the system area below $8000

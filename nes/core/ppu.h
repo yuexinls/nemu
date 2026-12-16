@@ -54,6 +54,13 @@ class Ppu {
   // reading the text that test ROMs print on screen.
   u8 peek_nametable(u16 addr) const { return nametable_[nametable_index(addr)]; }
 
+  // Off (the default): at most 8 sprites a line, as on hardware (games flicker
+  // to show more). On: the others are drawn too, behind the 8. Only the
+  // picture changes: evaluation, the overflow flag, sprite 0 hits and all
+  // timing stay the hardware's, so games run exactly the same.
+  void set_sprite_limit(bool on) { sprite_limit_ = on; }
+  bool sprite_limit() const { return sprite_limit_; }
+
   void serialize(Archive& ar);
 
  private:
@@ -115,6 +122,14 @@ class Ppu {
     bool active = false;      // slot holds a real sprite (not a dummy fetch)
   };
   std::array<SpriteUnit, 8> sprites_{};
+  // No sprite limit: the sprites past the first 8 (OAM order) for the next
+  // line, and their patterns for this one. Not part of save states.
+  bool sprite_limit_ = true;
+  std::array<u8, 56 * 4> extra_oam_{};
+  int extra_count_ = 0;
+  std::array<SpriteUnit, 56> extras_{};  // (x: the sprite's X; lo/hi already flipped)
+  int extras_line_ = 0;
+  void fetch_extras();
   u16 sprite_addr_ = 0;  // pattern address of the sprite being fetched
   u8 sprite_lo_ = 0;
 

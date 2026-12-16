@@ -95,6 +95,7 @@ void Metadata::setEnabled(bool on) {
 
 QString Metadata::libretroSystem(const QString& system_id) {
   if (system_id == "nes") return QStringLiteral("Nintendo - Nintendo Entertainment System");
+  if (system_id == "snes") return QStringLiteral("Nintendo - Super Nintendo Entertainment System");
   return {};  // (the test console has none)
 }
 

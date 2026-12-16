@@ -23,7 +23,7 @@ namespace emu::snes {
 // joined by the A bus (24-bit addresses) and the B bus ($2100-$21FF).
 // The sound unit (Apu) runs on its own clock and is caught up to the CPU when
 // the CPU touches its ports and at the end of every line; audio() is each
-// frame's sound. No picture yet (M18, with the Console adapter).
+// frame's sound; the PPU draws each line as the CPU's timing finishes it.
 class Snes {
  public:
   Snes() : cpu_(*this, ppu_) { ppu_.attach(cpu_); }
@@ -37,8 +37,21 @@ class Snes {
   const std::vector<s16>& audio() { return apu_.dsp().output(); }
   static double sample_rate() { return Apu::kClockHz / 768; }
 
+  // Cheats on what the CPU (and DMA) read: `address` reads `value` (with
+  // compare >= 0, only while the byte there equals it). An address in a ROM
+  // bank also covers its mirror $80 banks away (FastROM games run there).
+  struct ReadPatch {
+    u32 address = 0;
+    u8 value = 0;
+    int compare = -1;
+  };
+  void set_read_patches(std::vector<ReadPatch> patches) { patches_ = std::move(patches); }
+
   // The A bus (what a 24-bit address reaches) and the B bus ($21rr).
-  u8 read_a(u32 addr, u8 open_bus);
+  u8 read_a(u32 addr, u8 open_bus) {
+    const u8 v = read_a_bus(addr, open_bus);
+    return patches_.empty() ? v : patched(addr, v);
+  }
   void write_a(u32 addr, u8 data);
   u8 read_b(u8 reg, u8 open_bus);
   void write_b(u8 reg, u8 data);
@@ -47,7 +60,10 @@ class Snes {
     return bank == 0x7E || bank == 0x7F || (!(bank & 0x40) && (addr & 0xFFFF) < 0x2000);
   }
 
-  void line_end() { apu_.catch_up(cpu_.clock()); }  // (from the CPU's timing)
+  void line_end() {  // (from the CPU's timing, before V advances)
+    ppu_.end_line(cpu_.vcounter());
+    apu_.catch_up(cpu_.clock());
+  }
 
   Cpu& cpu() { return cpu_; }
   Apu& apu() { return apu_; }
@@ -59,6 +75,17 @@ class Snes {
   void serialize(Archive& ar);
 
  private:
+  u8 read_a_bus(u32 addr, u8 open_bus);
+  u8 patched(u32 addr, u8 v) const {
+    for (const ReadPatch& p : patches_) {
+      const u32 bank = p.address >> 16;
+      const bool mirror = (bank & 0x7E) != 0x7E && addr == (p.address ^ 0x800000);
+      if ((addr == p.address || mirror) && (p.compare < 0 || p.compare == v)) return p.value;
+    }
+    return v;
+  }
+
+  std::vector<ReadPatch> patches_;
   Cartridge cart_;
   Ppu ppu_;
   Cpu cpu_;

@@ -282,6 +282,7 @@ ApplicationWindow {
         function onMutedChanged() { if (window.settings) window.settings.setValue("audio/mute", window.backend.muted) }
         function onSlotChanged() { if (window.settings) window.settings.setValue("states/slot", window.backend.slot) }
         function onVolumeChanged() { if (window.settings) window.settings.setValue("audio/volume", window.backend.volume) }
+        function onNoSpriteLimitChanged() { if (window.settings) window.settings.setValue("video/noSpriteLimit", window.backend.noSpriteLimit) }
         function onBindingsChanged() { if (window.settings) window.settings.setValue("input/bindings", window.backend.bindingsText()) }
     }
     Connections {
@@ -482,10 +483,13 @@ ApplicationWindow {
             rowSpacing: 6
             Repeater {
                 model: [
-                    qsTr("NES"), qsTr("Keyboard"), qsTr("Gamepad"),
+                    qsTr("Button"), qsTr("Keyboard"), qsTr("Gamepad"),
                     qsTr("D-pad"), qsTr("Arrows or WASD"), qsTr("D-pad or left stick"),
-                    qsTr("A"), "X", qsTr("East or North (B, Y on Xbox)"),
-                    qsTr("B"), "Z", qsTr("South or West (A, X on Xbox)"),
+                    qsTr("A"), "X", qsTr("East (B on Xbox)"),
+                    qsTr("B"), "Z", qsTr("South (A on Xbox)"),
+                    qsTr("X (SNES; NES: A)"), "V", qsTr("North (Y on Xbox)"),
+                    qsTr("Y (SNES; NES: B)"), "C", qsTr("West (X on Xbox)"),
+                    qsTr("L, R (SNES)"), "Q, E", qsTr("Shoulder buttons"),
                     qsTr("Start"), qsTr("Enter"), qsTr("Start"),
                     qsTr("Select"), qsTr("Right Shift"), qsTr("Back")
                 ]

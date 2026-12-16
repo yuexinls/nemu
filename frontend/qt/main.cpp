@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
   achievements.loginWithToken(settings.value("achievements/user").toString(), settings.value("achievements/token").toString());
   backend.setSlot(settings.intValue("states/slot", 1));  // (before QML: no "Slot N" message)
   backend.setVolume(settings.intValue("audio/volume", 100));
+  if (settings.boolValue("video/noSpriteLimit", false)) backend.setNoSpriteLimit(true);  // (else --set may have chosen)
   const QString bindings = settings.value("input/bindings").toString();
   if (!bindings.isEmpty()) backend.setBindingsText(bindings);
 

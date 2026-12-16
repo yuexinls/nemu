@@ -6,6 +6,7 @@
 
 #pragma once
 #include <array>
+#include <vector>
 
 #include "common/archive.h"
 #include "common/types.h"
@@ -14,10 +15,21 @@ namespace emu::snes {
 
 class Cpu;
 
-// The two PPU chips (5C77 + 5C78) as the CPU sees them: registers $2100-$213F,
-// VRAM, CGRAM and OAM with their ports and latches, the H/V counter latches,
-// the Mode 7 multiplier, and the open-bus behaviour of both chips. (M15: no
-// picture yet. The renderer, M18, draws from this state a line at a time.)
+// The two PPU chips (5C77 + 5C78): registers $2100-$213F, VRAM, CGRAM and OAM
+// with their ports and latches, the H/V counter latches, the Mode 7
+// multiplier, the open-bus behaviour of both chips (ppu.cpp), and the picture
+// (ppu_render.cpp).
+//
+// The picture is drawn a line at a time, with catch-up: a line is finished
+// when the CPU's timing reaches its end, and any register change in the
+// middle of a line first draws the pixels before it with the old values. So
+// effects timed by the CPU or HDMA within a line land where they should, at
+// the cost of a scanline renderer (sprites are fetched once per line, and the
+// PPU's own fetch pipeline is not modelled).
+//
+// Output: 0x00RRGGBB, 256 or 512 pixels wide (512 when a line of the frame
+// uses Mode 5/6 or pseudo-hires: 256-pixel lines are then doubled), 224 or
+// 239 lines (overscan), twice that with interlace (the two fields woven).
 class Ppu {
  public:
   void attach(const Cpu& cpu) { cpu_ = &cpu; }  // (the CPU's timing; set once by Snes)
@@ -45,9 +57,47 @@ class Ppu {
   u16 bg_hofs(int bg) const { return bg_hofs_[bg & 3]; }
   u16 bg_vofs(int bg) const { return bg_vofs_[bg & 3]; }
 
+  // ---- picture (ppu_render.cpp) ----
+  void catch_up();          // draw the current line up to the beam (before a change)
+  void end_line(int v);     // from the CPU's timing, as line v ends
+  const u32* frame() const { return out_; }  // the last complete frame
+  int frame_width() const { return out_width_; }
+  int frame_height() const { return out_height_; }
+  int frame_lines() const { return out_lines_; }  // 224 or 239: the display height
+  u64 frames_drawn() const { return frames_drawn_; }
+
   void serialize(Archive& ar);
 
  private:
+  // ---- picture ----
+  struct Line {  // the current line's layers
+    std::array<std::array<u16, 512>, 4> bg_color{};  // 15-bit colour (512: Mode 5/6, else 256)
+    std::array<std::array<u8, 512>, 4> bg_z{};       // depth (higher in front); 0 transparent
+    std::array<u8, 256> obj_index{};  // CGRAM index (0: none)
+    std::array<u8, 256> obj_prio{};
+  };
+  void begin_line(int v);
+  void draw(int x0, int x1);
+  void draw_bg(int bg, int x0, int x1);
+  void draw_mode7(int bg, int x0, int x1);
+  void eval_sprites(int v);
+  void compose(int x0, int x1);
+  void finish_frame();
+  int beam_x() const;
+
+  std::vector<u32> fb_ = std::vector<u32>(512 * 478, 0);   // 512 wide always
+  std::vector<u32> out256_ = std::vector<u32>(256 * 478, 0);
+  const u32* out_ = nullptr;
+  int out_width_ = 256, out_height_ = 224, out_lines_ = 224;
+  u64 frames_drawn_ = 0;
+  int line_ = -1;           // the visible line being drawn (-1: none)
+  int line_x_ = 0;          // pixels of it done
+  bool line_hires_ = false, line_bg_hires_ = false;
+  bool frame_hires_ = false, frame_interlace_ = false, frame_overscan_ = false;
+  int mosaic_y_ = 1, mosaic_count_ = 0;
+  bool time_over_ = false, range_over_ = false;  // STAT77 bits 7 and 6
+  u16 fixed_color_ = 0;     // COLDATA
+  Line ln_;
   u16 vram_address() const;  // with VMAIN's remapping
   bool vram_writable() const;
 

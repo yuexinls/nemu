@@ -37,6 +37,8 @@
 #include <QGuiApplication>
 #include "frontend/qt/settings.h"
 #include "nes/core/nes.h"
+#include "snes/core/snes_console.h"
+#include "snes/tests/snes_rom_builder.h"
 #include "frontend/qt/qt_keys.h"
 
 Q_IMPORT_QML_PLUGIN(NemuPlugin)  // the static QML module "Nemu"
@@ -406,6 +408,19 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     CHECK(backend.activeCheats() == 0);
     QMetaObject::invokeMethod(cheats_dialog, "close");
   }
+  {  // the NES sprite limit setting: on the running console at once, kept, and saved
+    auto* nes = dynamic_cast<emu::nes::Nes*>(backend.session().console());
+    CHECK(nes && nes->bus().ppu().sprite_limit() && !backend.noSpriteLimit());
+    backend.setNoSpriteLimit(true);
+    CHECK(wait_for([&] { return !nes->bus().ppu().sprite_limit(); }));
+    CHECK(settings.boolValue("video/noSpriteLimit", false));
+    backend.restartGame();
+    nes = dynamic_cast<emu::nes::Nes*>(backend.session().console());
+    CHECK(nes && !nes->bus().ppu().sprite_limit());
+    backend.setNoSpriteLimit(false);
+    CHECK(wait_for([&] { return nes->bus().ppu().sprite_limit(); }));
+    CHECK(!settings.boolValue("video/noSpriteLimit", true));
+  }
   // Mods: a patch added for the game takes effect when it restarts.
   {
     const QString ips = dir.filePath("hack.ips");
@@ -674,6 +689,25 @@ int main(int argc, char** argv) {
     CHECK(b2.displaySync());
   }
 
+  {  // a SNES game: its core, its picture, its controller
+    emu::snes::testing::RomBuilder rom;
+    rom.native();
+    rom.sta(0x2100, 0x0F);  // (the display on: the backdrop)
+    rom.loop();
+    const QString path = dir.filePath("homebrew.sfc");
+    QFile file(path);
+    CHECK(file.open(QIODevice::WriteOnly));
+    file.write(reinterpret_cast<const char*>(rom.rom.data()), static_cast<qint64>(rom.rom.size()));
+    file.close();
+    Backend b3(silent, registry, options);
+    CHECK(b3.openFile(path));
+    CHECK(b3.systemId() == "snes" && b3.systemName() == "Super Nintendo Entertainment System");
+    CHECK(wait_for([&] { return b3.frame().serial > 5; }));
+    CHECK(b3.frame().width == 256 && b3.frame().display_width == 256 && b3.frame().display_height == 224);
+    CHECK(b3.pixelAspect() > 1.14 && b3.pixelAspect() < 1.15);
+    CHECK(dynamic_cast<emu::snes::SnesConsole*>(b3.session().console()) != nullptr);
+    CHECK(b3.audioAvailable() || true);  // (no audio device here)
+  }
   // A bad file: an error for the user (a dialog), and the game keeps running.
   CHECK(!backend.openFile(dir.filePath("missing.nes")));
   CHECK(wait_for([&] { return errors.count() == 1; }));

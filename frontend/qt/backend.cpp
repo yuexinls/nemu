@@ -302,6 +302,12 @@ double Backend::pixelAspect() const {
   return c && hasGame() && c->system().pixel_aspect > 0 ? c->system().pixel_aspect : 1.0;
 }
 
+void Backend::setNoSpriteLimit(bool on) {
+  if (on == noSpriteLimit()) return;
+  session_.set_core_option("sprite_limit", on ? 1 : 0);
+  emit noSpriteLimitChanged();
+}
+
 void Backend::setVolume(int percent) {
   const int before = session_.volume();
   session_.set_volume(percent);

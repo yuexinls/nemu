@@ -1,9 +1,9 @@
 # Nemu
 
 An accuracy-first emulator in C++20 for Nintendo consoles, verified against
-test ROMs. It runs NES games today; the multi-console groundwork (a common core
-interface, a core registry, a threaded emulation host) is in place for the
-SNES and later systems.
+test ROMs. It runs NES games, and SNES games without extra chips in their
+cartridges (`.sfc`/`.smc`; games with a Super FX, SA-1, DSP and the like are
+refused by name until those chips are emulated). The N64 comes later.
 
 Also, most of the emulator code is 95% vibed by Claude so… yeah.
 
@@ -37,11 +37,16 @@ SNES test ROMs (not included) go in `snes/tests/roms/`: gilyon's
 `spctest/` (from the releases of github.com/gilyon/snes-tests), and
 PeterLemon's `CPU*.sfc` and `SPC700*.sfc` files, flat, in `peterlemon/` (from
 CPUTest/CPU and CPUTest/SPC700 in github.com/PeterLemon/SNES). blargg's SNES APU tests (`spc_smp.sfc`, `spc_timer.sfc`,
-`spc_mem_access_times.sfc`, `spc_dsp6.sfc`) go in `blargg/`.
+`spc_mem_access_times.sfc`, `spc_dsp6.sfc`) go in `blargg/`. PeterLemon's PPU
+demos go, flat, in `peterlemon/ppu/` (the `.sfc` files from PPU/ in his
+repository, and Games/MonsterFarmJump): their pictures are checked by CRC.
+undisbeliever's snes-test-roms (build them with their `make`, which needs the
+bass-untech submodule) go, flat, in `undisbeliever/` (the `.sfc` files from
+`bin/`); the ones CMakeLists.txt names are checked the same way.
 
-To hear the SNES sound side before there is a picture: `snes_spc_play
-music.spc [seconds] [out.wav]` (an .spc file, or a ROM, which runs the whole
-console) writes a 32040 Hz stereo WAV.
+`snes_spc_play music.spc [seconds] [out.wav]` (an .spc file, or a ROM, which
+runs the whole console) writes a 32040 Hz stereo WAV. `snes_frame_check
+game.sfc --frames N --png out.png` saves the picture after N frames.
 
 ## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
 ```

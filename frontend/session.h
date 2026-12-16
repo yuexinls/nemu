@@ -126,6 +126,14 @@ class Session {
   // The game's active cheats (replacing the previous set; cleared by load()).
   // False, with a message, if the console cannot apply some of them.
   bool set_cheats(const std::vector<Cheat>& cheats);
+  // A core option ({id, choice}): kept for every later load (and new cores),
+  // and applied to the running console now (a core without it ignores it).
+  void set_core_option(const std::string& id, int choice);
+  int core_option(const std::string& id, int fallback) const {
+    for (const auto& [k, v] : options_.core_options)
+      if (k == id) return v;
+    return fallback;
+  }
   // Mods: patches applied in order when a game loads, after the one beside
   // the game (load() takes them for that game only).
   void set_load_patches(std::vector<std::string> paths) { load_patches_ = std::move(paths); }

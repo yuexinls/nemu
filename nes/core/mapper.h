@@ -41,6 +41,9 @@ class Mapper {
   // nametable_page() which of the console's two 1 KB RAM pages (or, for
   // four-screen boards, four) a nametable maps to.
   virtual u8 ppu_read(u16 addr) = 0;
+  // A pattern read without side effects (MMC2/MMC4 latches): for drawing
+  // extras that the hardware never fetches (the "no sprite limit" option).
+  virtual u8 ppu_peek(u16 addr) { return ppu_read(addr); }
   virtual void ppu_write(u16 addr, u8 value) = 0;
   virtual Mirroring mirroring() const { return cart_.header.mirroring; }
   virtual unsigned nametable_page(unsigned table) const;

@@ -80,7 +80,20 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
         out.push_back(c);
         continue;
       }
-      error = "'" + p + "' is not a code Nemu knows" + (system_id == "nes" ? " (Game Genie: 6 or 8 letters)" : "");
+      u32 par = 0;
+      if (system_id == "snes" && p.size() == 8 && hex(p, 0xFFFFFFFFu, par)) {  // Pro Action Replay: AAAAAAVV
+        c.address = par >> 8;
+        c.value = static_cast<u8>(par);
+        c.kind = Cheat::Kind::ReadPatch;
+        for (const MemoryRegion& r : ram)
+          if (r.mapped && c.address >= r.address && c.address < r.address + r.size) c.kind = Cheat::Kind::RamWrite;
+        out.push_back(c);
+        continue;
+      }
+      error = "'" + p + "' is not a code Nemu knows" +
+              (system_id == "nes"    ? " (Game Genie: 6 or 8 letters)"
+               : system_id == "snes" ? " (Pro Action Replay: 8 hex digits; SNES Game Genie codes are not supported yet)"
+                                     : "");
       return false;
     }
     std::string addr = p.substr(0, colon);

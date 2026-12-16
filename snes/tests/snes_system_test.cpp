@@ -18,47 +18,13 @@
 
 #include "common/tests/test_util.h"
 #include "snes/core/snes.h"
+#include "snes/tests/snes_rom_builder.h"
 
 using namespace emu;
 using namespace emu::snes;
+using emu::snes::testing::RomBuilder;
 
 namespace {
-
-// A 128 KiB LoROM image: code at $00:8000, vectors pointing into it.
-struct RomBuilder {
-  std::vector<u8> rom = std::vector<u8>(0x20000, 0x00);
-  u32 at = 0;  // ROM offset of the next byte
-  explicit RomBuilder(bool fast = false, u8 country = 0x01) {
-    const char title[] = "NEMU SYSTEM TEST     ";
-    for (int i = 0; i < 21; ++i) rom[0x7FC0 + i] = u8(title[i]);
-    rom[0x7FD5] = fast ? 0x30 : 0x20;
-    rom[0x7FD7] = 0x07;  // 128 KiB
-    rom[0x7FD9] = country;
-    rom[0x7FDC] = 0xFF;  // checksum complement / checksum: FFFF + 0000
-    rom[0x7FDD] = 0xFF;
-    vector(0x7FFC, 0x8000);  // reset
-    vector(0x7FEA, 0x9000);  // NMI (native)
-    vector(0x7FEE, 0x9100);  // IRQ (native)
-    vector(0x7FFE, 0x9100);  // IRQ (emulation)
-    org(0x9000);
-    emit({0x40});  // NMI: RTI
-    org(0x9100);
-    emit({0xAD, 0x11, 0x42, 0x40});  // IRQ: LDA $4211 (acknowledge); RTI
-    org(0x8000);
-  }
-  void vector(u32 offset, u16 target) {
-    rom[offset] = u8(target);
-    rom[offset + 1] = u8(target >> 8);
-  }
-  void org(u16 addr) { at = addr - 0x8000u; }
-  void emit(std::initializer_list<u8> bytes) {
-    for (u8 b : bytes) rom[at++] = b;
-  }
-  // Native mode, 8-bit A, 16-bit X/Y: CLC; XCE; REP #$10; SEP #$20
-  void native() { emit({0x18, 0xFB, 0xC2, 0x10, 0xE2, 0x20}); }
-  void sta(u16 addr, u8 value) { emit({0xA9, value, 0x8D, u8(addr), u8(addr >> 8)}); }  // LDA #v; STA a
-  void loop() { emit({0x80, 0xFE}); }  // BRA *
-};
 
 std::unique_ptr<Snes> boot(const RomBuilder& b, std::optional<Region> region = std::nullopt) {
   auto snes = std::make_unique<Snes>();
@@ -138,11 +104,11 @@ int main() {
     RomBuilder b;
     b.native();
     b.sta(0x420D, 1);                    // MEMSEL: FastROM
-    b.emit({0x5C, 0x00, 0xA0, 0x80});    // JML $80:A000
+    b.code({0x5C, 0x00, 0xA0, 0x80});    // JML $80:A000
     b.org(0x8100);
-    for (int i = 0; i < 64; ++i) b.emit({0xEA});
+    for (int i = 0; i < 64; ++i) b.code({0xEA});
     b.org(0xA000);                        // (bank $80 mirrors the ROM)
-    for (int i = 0; i < 2000; ++i) b.emit({0xEA});
+    for (int i = 0; i < 2000; ++i) b.code({0xEA});
     auto s = boot(b);
     CHECK(run_to(*s, 0xA000));
     int fast = 0, refresh = 0, other = 0;
@@ -160,7 +126,7 @@ int main() {
     CHECK(fast + refresh == 1500);
     // SlowROM: the same NOPs in bank 0.
     RomBuilder slow;
-    for (int i = 0; i < 100; ++i) slow.emit({0xEA});
+    for (int i = 0; i < 100; ++i) slow.code({0xEA});
     auto t = boot(slow);
     t->cpu().core().step();
     const u64 c = t->cpu().clock();
@@ -171,7 +137,7 @@ int main() {
   {  // NMI: at the start of line 225 when enabled; RDNMI set then, cleared by reading
     RomBuilder b;
     b.native();
-    b.emit({0xAD, 0x10, 0x42});  // LDA $4210 (clear a flag left from power-on)
+    b.code({0xAD, 0x10, 0x42});  // LDA $4210 (clear a flag left from power-on)
     b.sta(0x4200, 0x80);
     b.loop();
     auto s = boot(b);
@@ -192,7 +158,7 @@ int main() {
     b.sta(0x4209, 100);  // VTIME = 100
     b.sta(0x420A, 0);
     b.sta(0x4200, 0x20);  // V IRQ
-    b.emit({0x58});       // CLI
+    b.code({0x58});       // CLI
     b.loop();
     auto s = boot(b);
     CHECK(run_to(*s, 0x9100));
@@ -209,7 +175,7 @@ int main() {
     h.sta(0x4209, 50);
     h.sta(0x420A, 0);
     h.sta(0x4200, 0x30);  // H and V: at (200, 50) only
-    h.emit({0x58});
+    h.code({0x58});
     h.loop();
     auto t = boot(h);
     CHECK(run_to(*t, 0x9100));
@@ -221,15 +187,15 @@ int main() {
   {  // DMA: 8 clocks per byte + 8 per channel + 8 to start (+ grid sync); OAM and VRAM get the data
     RomBuilder b;
     b.native();
-    b.emit({0x9C, 0x02, 0x21, 0x9C, 0x03, 0x21});  // STZ $2102; STZ $2103 (OAM address 0)
+    b.code({0x9C, 0x02, 0x21, 0x9C, 0x03, 0x21});  // STZ $2102; STZ $2103 (OAM address 0)
     b.sta(0x4300, 0x00);                            // mode 0, A to B
     b.sta(0x4301, 0x04);                            // B: $2104 OAMDATA
-    b.emit({0xA2, 0x00, 0xB0, 0x8E, 0x02, 0x43});  // LDX #$B000; STX $4302
+    b.code({0xA2, 0x00, 0xB0, 0x8E, 0x02, 0x43});  // LDX #$B000; STX $4302
     b.sta(0x4304, 0x00);
-    b.emit({0xA2, 0x80, 0x00, 0x8E, 0x05, 0x43});  // LDX #128; STX $4305
+    b.code({0xA2, 0x80, 0x00, 0x8E, 0x05, 0x43});  // LDX #128; STX $4305
     b.sta(0x420B, 0x01);
     const u16 after = u16(0x8000 + b.at);
-    b.emit({0xEA, 0xEA});
+    b.code({0xEA, 0xEA});
     b.loop();
     for (int i = 0; i < 128; ++i) b.rom[0x3000 + i] = u8(i * 3 + 1);
     auto s = boot(b);
@@ -249,25 +215,25 @@ int main() {
     RomBuilder b;
     b.native();
     b.sta(0x2115, 0x80);                            // VMAIN: increment after the high byte
-    b.emit({0xA2, 0x00, 0x10, 0x8E, 0x16, 0x21});  // VMADD = $1000
+    b.code({0xA2, 0x00, 0x10, 0x8E, 0x16, 0x21});  // VMADD = $1000
     b.sta(0x4300, 0x01);                            // mode 1: $2118, $2119
     b.sta(0x4301, 0x18);
-    b.emit({0xA2, 0x00, 0xB0, 0x8E, 0x02, 0x43});
+    b.code({0xA2, 0x00, 0xB0, 0x8E, 0x02, 0x43});
     b.sta(0x4304, 0x00);
-    b.emit({0xA2, 0x40, 0x00, 0x8E, 0x05, 0x43});  // 64 bytes = 32 words
+    b.code({0xA2, 0x40, 0x00, 0x8E, 0x05, 0x43});  // 64 bytes = 32 words
     b.sta(0x420B, 0x01);
     // Read them back: VMADD again, then one dummy read (the prefetch refills from
     // the address before it increments, so a block read starts with a duplicate),
     // then mode 1 B to A: $2139/$213A -> $7E:2000
-    b.emit({0xA2, 0x00, 0x10, 0x8E, 0x16, 0x21});
-    b.emit({0xAD, 0x39, 0x21, 0xAD, 0x3A, 0x21});  // LDA $2139; LDA $213A
+    b.code({0xA2, 0x00, 0x10, 0x8E, 0x16, 0x21});
+    b.code({0xAD, 0x39, 0x21, 0xAD, 0x3A, 0x21});  // LDA $2139; LDA $213A
     b.sta(0x4310, 0x81);
     b.sta(0x4311, 0x39);
-    b.emit({0xA2, 0x00, 0x20, 0x8E, 0x12, 0x43});
+    b.code({0xA2, 0x00, 0x20, 0x8E, 0x12, 0x43});
     b.sta(0x4314, 0x7E);
-    b.emit({0xA2, 0x40, 0x00, 0x8E, 0x15, 0x43});
+    b.code({0xA2, 0x40, 0x00, 0x8E, 0x15, 0x43});
     b.sta(0x420B, 0x02);
-    b.emit({0xEA, 0xEA});
+    b.code({0xEA, 0xEA});
     b.loop();
     for (int i = 0; i < 64; ++i) b.rom[0x3000 + i] = u8(0xA0 + i);
     auto s = boot(b);
@@ -282,20 +248,20 @@ int main() {
   {  // HDMA: tables (repeat/non-repeat, indirect) run once a line on visible lines, from the next frame
     RomBuilder b;
     b.native();
-    b.emit({0xA2, 0x00, 0x10, 0x8E, 0x81, 0x21});  // WMADD = $7E:1000 (+ $2183 below)
+    b.code({0xA2, 0x00, 0x10, 0x8E, 0x81, 0x21});  // WMADD = $7E:1000 (+ $2183 below)
     b.sta(0x2183, 0x00);
     // Channel 1: direct, mode 0 -> $2180 (WMDATA), table at $00:B000
     b.sta(0x4310, 0x00);
     b.sta(0x4311, 0x80);
-    b.emit({0xA2, 0x00, 0xB0, 0x8E, 0x12, 0x43});
+    b.code({0xA2, 0x00, 0xB0, 0x8E, 0x12, 0x43});
     b.sta(0x4314, 0x00);
     // Channel 2: indirect, mode 0 -> $2180, table at $00:B100, data bank $00
     b.sta(0x4320, 0x40);
     b.sta(0x4321, 0x80);
-    b.emit({0xA2, 0x00, 0xB1, 0x8E, 0x22, 0x43});
+    b.code({0xA2, 0x00, 0xB1, 0x8E, 0x22, 0x43});
     b.sta(0x4324, 0x00);
     b.sta(0x4327, 0x00);
-    b.emit({0xAD, 0x12, 0x42, 0x10, 0xFB});  // wait for vblank (LDA $4212; BPL): HDMAEN is set then,
+    b.code({0xAD, 0x12, 0x42, 0x10, 0xFB});  // wait for vblank (LDA $4212; BPL): HDMAEN is set then,
     b.sta(0x420C, 0x06);                      // as games do (mid-frame, unset-up channels run garbage)
     b.loop();
     // Channel 1: 2 lines non-repeat (one write: 11), 3 lines repeat (21 22 23), end.
@@ -321,17 +287,17 @@ int main() {
     b.native();
     b.sta(0x4202, 200);
     b.sta(0x4203, 100);  // 20000
-    for (int i = 0; i < 8; ++i) b.emit({0xEA});
-    b.emit({0xAE, 0x16, 0x42, 0x86, 0x00});  // LDX $4216; STX $00
-    b.emit({0xAE, 0x14, 0x42, 0x86, 0x02});  // LDX $4214; STX $02 (RDDIV after a product: WRMPYB)
-    b.emit({0xA2, 0x39, 0x30, 0x8E, 0x04, 0x42});  // WRDIVA = 12345
+    for (int i = 0; i < 8; ++i) b.code({0xEA});
+    b.code({0xAE, 0x16, 0x42, 0x86, 0x00});  // LDX $4216; STX $00
+    b.code({0xAE, 0x14, 0x42, 0x86, 0x02});  // LDX $4214; STX $02 (RDDIV after a product: WRMPYB)
+    b.code({0xA2, 0x39, 0x30, 0x8E, 0x04, 0x42});  // WRDIVA = 12345
     b.sta(0x4206, 100);                              // / 100
-    for (int i = 0; i < 16; ++i) b.emit({0xEA});
-    b.emit({0xAE, 0x14, 0x42, 0x86, 0x04, 0xAE, 0x16, 0x42, 0x86, 0x06});
-    b.emit({0xA2, 0xD2, 0x04, 0x8E, 0x04, 0x42});  // 1234 / 0
+    for (int i = 0; i < 16; ++i) b.code({0xEA});
+    b.code({0xAE, 0x14, 0x42, 0x86, 0x04, 0xAE, 0x16, 0x42, 0x86, 0x06});
+    b.code({0xA2, 0xD2, 0x04, 0x8E, 0x04, 0x42});  // 1234 / 0
     b.sta(0x4206, 0);
-    for (int i = 0; i < 16; ++i) b.emit({0xEA});
-    b.emit({0xAE, 0x14, 0x42, 0x86, 0x08, 0xAE, 0x16, 0x42, 0x86, 0x0A});
+    for (int i = 0; i < 16; ++i) b.code({0xEA});
+    b.code({0xAE, 0x14, 0x42, 0x86, 0x08, 0xAE, 0x16, 0x42, 0x86, 0x0A});
     b.loop();
     auto s = boot(b);
     s->run_frame();
@@ -381,9 +347,9 @@ int main() {
   {  // Open bus, the WRAM port, the PPU's ports and counter latch
     RomBuilder b;
     b.native();
-    b.emit({0xAD, 0x00, 0x20});  // LDA $2000: nothing there: the last byte on the bus ($20)
-    b.emit({0x85, 0x10});        // STA $10
-    b.emit({0xA2, 0x00, 0x30, 0x8E, 0x81, 0x21});  // WMADD $7E:3000
+    b.code({0xAD, 0x00, 0x20});  // LDA $2000: nothing there: the last byte on the bus ($20)
+    b.code({0x85, 0x10});        // STA $10
+    b.code({0xA2, 0x00, 0x30, 0x8E, 0x81, 0x21});  // WMADD $7E:3000
     b.sta(0x2183, 0x00);
     b.sta(0x2180, 0x5A);
     b.sta(0x2180, 0xA5);
@@ -410,7 +376,7 @@ int main() {
     RomBuilder b;
     b.native();
     b.sta(0x4200, 0x81);  // NMI + auto-joypad
-    b.emit({0xE8, 0x86, 0x20, 0x80, 0xFB});  // INX; STX $20; BRA back
+    b.code({0xE8, 0x86, 0x20, 0x80, 0xFB});  // INX; STX $20; BRA back
     auto s = boot(b);
     for (int i = 0; i < 5; ++i) s->run_frame();
     std::vector<u8> state;
@@ -430,7 +396,7 @@ int main() {
     RomBuilder b;
     b.native();
     b.sta(0x4200, 0x81);
-    b.emit({0xE8, 0x86, 0x20, 0x80, 0xFB});
+    b.code({0xE8, 0x86, 0x20, 0x80, 0xFB});
     auto s = boot(b);
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 600; ++i) s->run_frame();

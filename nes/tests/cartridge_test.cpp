@@ -164,9 +164,15 @@ int main(int argc, char** argv) {
       CHECK_EQ(nes.bus().read(0x6007), 0x77);
     }
 
-    // Options: the MMC3 revision, applied at the next load.
+    // Options: the MMC3 revision (at the next load), and the sprite limit (at once).
     const auto opts = nes.options();
-    CHECK_EQ(opts.size(), 1u);
+    CHECK_EQ(opts.size(), 2u);
+    if (opts.size() == 2) {
+      CHECK(opts[1].id == "sprite_limit" && opts[1].value == 0 && !opts[1].needs_reload);
+      CHECK(nes.set_option("sprite_limit", 1) && !nes.bus().ppu().sprite_limit() && nes.options()[1].value == 1);
+      CHECK(nes.set_option("sprite_limit", 0) && nes.bus().ppu().sprite_limit());
+      CHECK(!nes.set_option("sprite_limit", 2));
+    }
     if (!opts.empty()) {
       CHECK(opts[0].id == "mmc3_irq" && opts[0].value == 0 && opts[0].needs_reload);
       CHECK_EQ(opts[0].choices.size(), 2u);

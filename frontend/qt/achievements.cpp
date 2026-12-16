@@ -27,6 +27,7 @@ Achievements* self_of(rc_client_t* client) { return static_cast<Achievements*>(r
 
 int console_id(const QString& system) {
   if (system == "nes") return RC_CONSOLE_NINTENDO;
+  if (system == "snes") return RC_CONSOLE_SUPER_NINTENDO;
   return 0;  // no achievements for this console (yet)
 }
 
@@ -270,6 +271,7 @@ void Achievements::startGame(const QString& system_id, const QString& path, bool
   if (!f.open(QIODevice::ReadOnly)) return setGame(false, QString());
   const QByteArray data = f.readAll();  // the file as it is: RetroAchievements identifies games by it
   nes_mirrors_ = system_id == "nes";
+  snes_map_ = system_id == "snes";
   regions_dirty_ = true;
   setGame(false, "Looking for achievements...");
   has_game_ = true;
@@ -316,8 +318,17 @@ void Achievements::doFrame(Console& console) {
   if (!frames_on_) return;
   if (regions_dirty_.exchange(false)) {
     regions_.clear();
-    for (const MemoryRegion& r : console.memory_regions())
-      if (r.mapped && r.data) regions_.push_back({r.address, static_cast<u32>(r.size), r.data});
+    for (const MemoryRegion& r : console.memory_regions()) {
+      if (!r.data) continue;
+      // RetroAchievements' own address map: the console's for the NES; for the
+      // SNES, work RAM from 0 and cartridge RAM from $020000.
+      if (snes_map_) {
+        if (r.id == "wram") regions_.push_back({0x000000, static_cast<u32>(r.size), r.data});
+        else if (r.id == "sram") regions_.push_back({0x020000, static_cast<u32>(std::min<size_t>(r.size, 0x80000)), r.data});
+      } else if (r.mapped) {
+        regions_.push_back({r.address, static_cast<u32>(r.size), r.data});
+      }
+    }
   }
   rc_client_do_frame(client_);
 }

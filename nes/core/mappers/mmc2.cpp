@@ -71,6 +71,10 @@ class Mmc2 final : public Mapper {
     update_latch(addr);  // takes effect for the *next* fetch
     return data;
   }
+  u8 ppu_peek(u16 addr) override {
+    const unsigned half = (addr >> 12) & 1;
+    return chr_read(chr_[half * 2 + latch_[half]], 0x1000, addr & 0xFFF);
+  }
   void ppu_write(u16 addr, u8 value) override {
     const unsigned half = (addr >> 12) & 1;
     chr_write(chr_[half * 2 + latch_[half]], 0x1000, addr & 0xFFF, value);

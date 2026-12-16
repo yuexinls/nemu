@@ -10,6 +10,7 @@
 #include <memory>
 
 #include "nes/core/nes.h"
+#include "snes/core/snes_console.h"
 #include "testcore/testcore.h"
 
 namespace emu::frontend {
@@ -27,6 +28,17 @@ void register_cores(CoreRegistry& registry) {
     return size >= 16 && std::memcmp(data, "NES\x1A", 4) == 0 ? 16 : 0;
   };
   registry.add(std::move(nes));
+
+  CoreEntry snes;
+  snes.info = snes::SnesConsole().system();
+  snes.probe = [](const u8*, size_t, const std::string& name) {
+    const std::string ext = CoreRegistry::extension(name);
+    return ext == "sfc" || ext == "smc" ? 1 : 0;  // (SNES files have no signature)
+  };
+  snes.create = [] { return std::unique_ptr<Console>(new snes::SnesConsole()); };
+  // A copier's 512-byte header (No-Intro hashes the game without it).
+  snes.header_size = [](const u8*, size_t size) -> size_t { return size % 1024 == 512 ? 512 : 0; };
+  registry.add(std::move(snes));
 
   CoreEntry test;
   test.info = testcore::TestConsole().system();

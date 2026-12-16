@@ -59,6 +59,8 @@ class Backend : public QObject {
   Q_PROPERTY(QString gamePath READ gamePath NOTIFY gameChanged)
   Q_PROPERTY(int activeCheats READ activeCheats NOTIFY cheatsApplied)
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+  // NES: draw every sprite (no 8-per-line limit, so less flicker). Off by default.
+  Q_PROPERTY(bool noSpriteLimit READ noSpriteLimit WRITE setNoSpriteLimit NOTIFY noSpriteLimitChanged)
   // Remapping. bindingsRevision changes with every change of the table (for QML bindings).
   Q_PROPERTY(int bindingsRevision READ bindingsRevision NOTIFY bindingsChanged)
   Q_PROPERTY(int captureRole READ captureRole NOTIFY captureChanged)   // -1: not capturing
@@ -108,6 +110,8 @@ class Backend : public QObject {
   double pixelAspect() const;  // the running console's TV pixel shape; 1 without a game
   int volume() const { return session_.volume(); }
   void setVolume(int percent);
+  bool noSpriteLimit() const { return session_.core_option("sprite_limit", 0) == 1; }
+  void setNoSpriteLimit(bool on);
   // Optional: play time, snapshots and opened games go to this library.
   void setLibrary(Library* library);
   // Optional: RetroAchievements for the games played. Set before the first game.
@@ -180,6 +184,7 @@ class Backend : public QObject {
   void pausedChanged();
   void mutedChanged();
   void volumeChanged();
+  void noSpriteLimitChanged();
   void fastForwardChanged();
   void slotChanged();
   void fpsChanged();

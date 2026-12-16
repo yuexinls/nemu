@@ -63,7 +63,7 @@ target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(frontend_lib PUBLIC nes_core test_core emu_common emu_warnings Threads::Threads)
+target_link_libraries(frontend_lib PUBLIC nes_core snes_core test_core emu_common emu_warnings Threads::Threads)
 if(WIN32)
   target_link_libraries(frontend_lib PUBLIC winmm)  # timeBeginPeriod: 1 ms waits in the emulation thread
 endif()
@@ -265,6 +265,14 @@ target_link_libraries(snes_spc_play PRIVATE snes_core)
 add_executable(snes_system_test snes/tests/snes_system_test.cpp)
 target_link_libraries(snes_system_test PRIVATE snes_core)
 add_test(NAME snes_system_test COMMAND snes_system_test)
+add_executable(snes_frame_check snes/tests/snes_frame_check.cpp)
+target_link_libraries(snes_frame_check PRIVATE snes_core frontend_lib)
+add_executable(snes_console_test snes/tests/snes_console_test.cpp)
+target_link_libraries(snes_console_test PRIVATE snes_core frontend_lib)
+add_test(NAME snes_console_test COMMAND snes_console_test)
+add_executable(snes_ppu_test snes/tests/snes_ppu_test.cpp)
+target_link_libraries(snes_ppu_test PRIVATE snes_core)
+add_test(NAME snes_ppu_test COMMAND snes_ppu_test)
 add_executable(snes_text_runner snes/tests/snes_text_runner.cpp)
 target_link_libraries(snes_text_runner PRIVATE snes_core)
 set(NEMU_SNES_ROMS ${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/roms CACHE PATH "Folder with the SNES test ROM folders")
@@ -302,6 +310,67 @@ foreach(rom spc_smp spc_timer spc_mem_access_times spc_dsp6)
   endif()
 endforeach()
 # PeterLemon's tests (github.com/PeterLemon/SNES): CPUTest/CPU/*/CPU*.sfc and
+# PeterLemon's PPU demos (his SNES repository, PPU/*), in peterlemon/ppu/: the
+# picture after N frames against a CRC taken when it matched his screenshot.
+set(NEMU_PPU_FRAME_CHECKS
+  "8x8BG1Map2BPP32x328PAL|120|AD98077B|" "8x8BG3Map2BPP32x328PAL|120|47A7FD2B|"
+  "8x8BG4Map2BPP32x328PAL|120|47A7FD2B|" "8x8BGMap4BPP32x328PAL|120|49729057|"
+  "8x8BGMapTileFlip|120|867E7D30|" "HiColor3840|120|53289328|" "HiColor575Myst|120|99E05200|"
+  "HiColor64PerTileRow|120|19CBAD80|" "HiColor64PerTileRowPseudoHiRes|120|62BE1164|"
+  "InterlaceMoogle|120|7FD37322|" "InterlaceRPG|120|C5A1E25E|" "Mode7HDMA|120|EF3B89E0|"
+  "Perspective|120|B4566170|" "RedSpaceIndirectHDMA|120|1586257C|" "WindowHDMA|120|C308E0D6|"
+  "MosaicMode5|200|9B76D992|0010" "MosaicMode3|200|29F97BB0|0010"
+  "MonsterFarmJump|1100|41450687|")  # (his homebrew game: the title screen, with colour math)
+set(NEMU_PPU_FOUND 0)
+foreach(check ${NEMU_PPU_FRAME_CHECKS})
+  string(REPLACE "|" ";" parts "${check}")
+  list(GET parts 0 name)
+  list(GET parts 1 frames)
+  list(GET parts 2 crc)
+  list(GET parts 3 press)
+  set(rom ${NEMU_SNES_ROMS}/peterlemon/ppu/${name}.sfc)
+  if(EXISTS ${rom})
+    set(args ${rom} --frames ${frames} --crc ${crc})
+    if(press)
+      list(APPEND args --press ${press} --hold 40)  # (R held for 40 frames: mosaic up)
+    endif()
+    add_test(NAME snes_ppu_${name} COMMAND snes_frame_check ${args})
+    math(EXPR NEMU_PPU_FOUND "${NEMU_PPU_FOUND} + 1")
+  endif()
+endforeach()
+if(NEMU_PPU_FOUND EQUAL 0)
+  message(STATUS "PeterLemon PPU demos not found in ${NEMU_SNES_ROMS}/peterlemon/ppu: skipping snes_ppu_*")
+endif()
+
+# undisbeliever's snes-test-roms (built with bass-untech; the .sfc files from bin/, flat, in
+# undisbeliever/): pictures after 180 frames. Every vmain-* variant must draw the same picture
+# (with or without VMAIN's address remapping); the others were checked against the tests'
+# descriptions (object-dropout: the 32-sprite / 34-sliver / X=256 rules; vram-mid-scanline:
+# white = writes outside vblank ignored).
+set(NEMU_UNDISBELIEVER_CHECKS
+  "object-dropout-test|A1524230" "vram-mid-scanline-test|8EAFD0B5" "inidisp_brightness_0|010994C6"
+  "window-mask-logic|30D7B782" "hdma-to-cgram|06737A5D" "hdma-indirect-mapping|15323C9B"
+  "vmain-1bpp-no-remapping|3DA3E06B" "vmain-1bpp-with-remapping|3DA3E06B"
+  "vmain-2bpp-no-remapping|4A6131F1" "vmain-2bpp-split-with-remapping|4A6131F1" "vmain-2bpp-with-remapping|4A6131F1"
+  "vmain-4bpp-no-remapping|E48C9AFC" "vmain-4bpp-no-remapping-word|E48C9AFC"
+  "vmain-4bpp-with-remapping|E48C9AFC" "vmain-4bpp-with-remapping-word|E48C9AFC"
+  "vmain-8bpp-no-remapping|F1FE471C" "vmain-8bpp-with-remapping|F1FE471C"
+  "vmain-mode7-image-no-remapping|493D3699" "vmain-mode7-image-tilemap|493D3699"
+  "vmain-mode7-image-with-8bit-remapping|493D3699" "vmain-mode7-image-with-10bit-remapping|493D3699")
+set(NEMU_UNDISBELIEVER_FOUND 0)
+foreach(check ${NEMU_UNDISBELIEVER_CHECKS})
+  string(REPLACE "|" ";" parts "${check}")
+  list(GET parts 0 name)
+  list(GET parts 1 crc)
+  if(EXISTS ${NEMU_SNES_ROMS}/undisbeliever/${name}.sfc)
+    add_test(NAME snes_ud_${name} COMMAND snes_frame_check ${NEMU_SNES_ROMS}/undisbeliever/${name}.sfc --frames 180 --crc ${crc})
+    math(EXPR NEMU_UNDISBELIEVER_FOUND "${NEMU_UNDISBELIEVER_FOUND} + 1")
+  endif()
+endforeach()
+if(NEMU_UNDISBELIEVER_FOUND EQUAL 0)
+  message(STATUS "undisbeliever's test ROMs not found in ${NEMU_SNES_ROMS}/undisbeliever: skipping snes_ud_*")
+endif()
+
 # CPUTest/SPC700/*/SPC700*.sfc, flat in peterlemon/ (the SPC700 ones take ~1800 frames)
 file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc ${NEMU_SNES_ROMS}/peterlemon/SPC700*.sfc)
 if(NEMU_PETERLEMON_ROMS)

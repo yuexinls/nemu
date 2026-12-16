@@ -126,6 +126,7 @@ class Achievements : public QObject {
   std::atomic<bool> regions_dirty_{true};
   std::vector<Region> regions_;
   std::atomic<bool> nes_mirrors_{false};
+  std::atomic<bool> snes_map_{false};  // RetroAchievements' SNES address map (doFrame)
 };
 
 }  // namespace emu::frontend

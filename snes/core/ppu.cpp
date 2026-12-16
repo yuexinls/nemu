@@ -6,6 +6,8 @@
 
 #include "snes/core/ppu.h"
 
+#include <algorithm>
+
 #include "snes/core/cpu.h"
 
 namespace emu::snes {
@@ -35,6 +37,12 @@ void Ppu::power() {
   m7_hofs_ = m7_vofs_ = 0;
   bgofs_latch1_ = bgofs_latch2_ = m7_latch_ = 0;
   for (s16& m : m7_) m = 0;
+  fixed_color_ = 0;
+  std::fill(fb_.begin(), fb_.end(), 0u);
+  std::fill(out256_.begin(), out256_.end(), 0u);
+  out_ = out256_.data();
+  out_width_ = 256;
+  out_height_ = out_lines_ = 224;
   reset();
 }
 
@@ -44,6 +52,14 @@ void Ppu::reset() {
   hcounter_latch_ = vcounter_latch_ = 0;
   hlatch_high_ = vlatch_high_ = false;
   counters_latched_ = false;
+  line_ = -1;
+  line_x_ = 0;
+  frame_interlace_ = interlace();
+  frame_overscan_ = overscan();
+  frame_hires_ = false;
+  time_over_ = range_over_ = false;
+  mosaic_y_ = 1;
+  mosaic_count_ = 0;
 }
 
 u16 Ppu::vram_address() const {
@@ -122,8 +138,9 @@ u8 Ppu::read(u8 reg, u8 cpu_mdr) {
       ppu2_mdr_ = vlatch_high_ ? u8(((vcounter_latch_ >> 8) & 1) | (ppu2_mdr_ & 0xFE)) : u8(vcounter_latch_);
       vlatch_high_ = !vlatch_high_;
       return ppu2_mdr_;
-    case 0x3E:  // STAT77: time over, range over (sprites: M18), version
-      ppu1_mdr_ = u8((ppu1_mdr_ & 0x10) | kVersion77);
+    case 0x3E:  // STAT77: time over, range over, version
+      catch_up();  // (the flags of the lines drawn so far)
+      ppu1_mdr_ = u8((time_over_ ? 0x80 : 0) | (range_over_ ? 0x40 : 0) | (ppu1_mdr_ & 0x10) | kVersion77);
       return ppu1_mdr_;
     case 0x3F: {  // STAT78: field, counters latched, PAL, version; resets the OPHCT/OPVCT flip-flops
       ppu2_mdr_ = u8((cpu_->field() ? 0x80 : 0) | (counters_latched_ ? 0x40 : 0) | (ppu2_mdr_ & 0x20) |
@@ -139,6 +156,7 @@ u8 Ppu::read(u8 reg, u8 cpu_mdr) {
 
 void Ppu::write(u8 reg, u8 data) {
   reg &= 0x3F;
+  catch_up();  // the pixels before this change are drawn with the old values
   regs_[reg] = data;
   auto increment = [this] {
     static constexpr u16 kSteps[4] = {1, 32, 128, 128};
@@ -231,6 +249,13 @@ void Ppu::write(u8 reg, u8 data) {
       }
       cg_high_ = !cg_high_;
       break;
+    case 0x32: {  // COLDATA: the fixed colour's channels picked by bits 5-7
+      const u16 v = data & 0x1F;
+      if (data & 0x20) fixed_color_ = u16((fixed_color_ & ~0x001F) | v);
+      if (data & 0x40) fixed_color_ = u16((fixed_color_ & ~0x03E0) | v << 5);
+      if (data & 0x80) fixed_color_ = u16((fixed_color_ & ~0x7C00) | v << 10);
+      break;
+    }
     case 0x33: setini_ = data; break;
     default: break;  // (kept in regs_ for the renderer)
   }
@@ -267,6 +292,15 @@ void Ppu::serialize(Archive& ar) {
   ar.io(hlatch_high_);
   ar.io(vlatch_high_);
   ar.io(counters_latched_);
+  ar.io(fixed_color_);
+  ar.io(time_over_);
+  ar.io(range_over_);
+  ar.io(mosaic_y_);
+  ar.io(mosaic_count_);
+  ar.io(frame_interlace_);
+  ar.io(frame_overscan_);
+  ar.io(frame_hires_);
+  if (ar.loading()) line_ = -1;  // (the line in progress is drawn again from its start)
 }
 
 }  // namespace emu::snes

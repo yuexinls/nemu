@@ -93,6 +93,14 @@ void Session::on_core(const std::function<void(Console&)>& fn) {
   else fn(*console_);
 }
 
+void Session::set_core_option(const std::string& id, int choice) {
+  bool found = false;
+  for (auto& [k, v] : options_.core_options)
+    if (k == id) v = choice, found = true;
+  if (!found) options_.core_options.emplace_back(id, choice);
+  on_core([id, choice](Console& c) { c.set_option(id, choice); });
+}
+
 void Session::start_thread() {
   auto t = std::make_unique<EmulationThread>(*console_, [this](Console&, int) {
     apply_ram_cheats();

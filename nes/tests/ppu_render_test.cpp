@@ -387,6 +387,33 @@ int main(int, char**) {
     CHECK_EQ(s.px(60, 52), Screen::rgb(0x12));
   }
 
+  {
+    // The "no sprite limit" option: the 9th and 10th are drawn, behind the
+    // first 8, while the overflow flag and sprite 0 hit behave as on hardware.
+    Screen s;
+    s.ppu.set_sprite_limit(false);
+    std::vector<u8> sprites;
+    for (int i = 0; i < 8; ++i) sprites.insert(sprites.end(), {50, 6, 0x00, static_cast<u8>(i * 8)});
+    sprites.insert(sprites.end(), {50, 7, 0x00, 100});      // 9th: colour 2 ($22)
+    sprites.insert(sprites.end(), {50, 7, 0x01, 4});        // 10th, under the 1st: palette 1 colour 2 ($24)
+    sprites.insert(sprites.end(), {50, 7, 0x41, 120});      // 11th, flipped (solid: same picture)
+    s.oam(sprites);
+    s.scroll(0, 0);
+    s.mask(kBoth);
+    s.tick_until(1, 100);
+    CHECK_EQ(s.px(100, 52), Screen::rgb(0x22));  // drawn now
+    CHECK_EQ(s.px(107, 52), Screen::rgb(0x22));
+    CHECK_EQ(s.px(108, 52), Screen::rgb(kBackdrop));
+    CHECK_EQ(s.px(4, 52), Screen::rgb(0x12));    // the 1st sprite stays in front of the 10th
+    CHECK_EQ(s.px(120, 52), Screen::rgb(0x24));
+    CHECK_EQ(s.px(100, 49), Screen::rgb(kBackdrop));  // only on the sprites' lines
+    CHECK_EQ(s.px(100, 59), Screen::rgb(kBackdrop));
+    CHECK_EQ((s.ppu.read_reg(2) >> 5) & 1, 1);   // the overflow flag is unchanged
+    s.ppu.set_sprite_limit(true);  // and back: dropped again from the next frame
+    s.tick_until(2, 100);
+    CHECK_EQ(s.px(100, 52), Screen::rgb(kBackdrop));
+  }
+
   // --- 8x16 sprites ---
   {
     Screen s;

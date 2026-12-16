@@ -178,6 +178,15 @@ void Ppu::evaluate_sprites() {
     for (int b = 0; b < 4; ++b) secondary_oam_[sprite_count_ * 4 + b] = oam_[n * 4 + b];
     ++sprite_count_;
   }
+  extra_count_ = 0;
+  if (!sprite_limit_) {  // (the option: every other sprite on the line, in OAM order)
+    for (int k = n; k < 64; ++k) {
+      const int d = scanline_ - oam_[k * 4];
+      if (d < 0 || d >= height) continue;
+      for (int b = 0; b < 4; ++b) extra_oam_[extra_count_ * 4 + b] = oam_[k * 4 + b];
+      ++extra_count_;
+    }
+  }
   // Overflow: once the list is full the hardware keeps scanning, but advances
   // the byte offset along with the sprite index, so it compares the wrong
   // bytes (tile, attribute, X) as if they were Y coordinates.
@@ -239,6 +248,23 @@ void Ppu::fetch_sprite_high(int slot) {
   s.active = true;
 }
 
+void Ppu::fetch_extras() {
+  extras_line_ = 0;
+  if (sprite_limit_ || !mapper_) return;
+  const bool tall = (ctrl_ & 0x20) != 0;
+  for (int i = 0; i < extra_count_; ++i) {
+    const u8 y = extra_oam_[i * 4 + 0], tile = extra_oam_[i * 4 + 1], attr = extra_oam_[i * 4 + 2];
+    int row = scanline_ - y;
+    if (attr & 0x80) row = (tall ? 15 : 7) - row;
+    const u16 addr = tall ? static_cast<u16>(((tile & 1) ? 0x1000 : 0) + ((tile & 0xFE) + (row >= 8 ? 1 : 0)) * 16 + (row & 7))
+                          : static_cast<u16>(((ctrl_ & 0x08) ? 0x1000 : 0) + tile * 16 + row);
+    u8 lo = mapper_->ppu_peek(addr), hi = mapper_->ppu_peek(static_cast<u16>(addr + 8));
+    if (attr & 0x40) lo = reverse_bits(lo), hi = reverse_bits(hi);
+    extras_[static_cast<size_t>(i)] = {lo, hi, attr, extra_oam_[i * 4 + 3], true};
+  }
+  extras_line_ = extra_count_;
+}
+
 // One dot of fetching, shifting and scroll-register upkeep. Called on visible
 // lines and the pre-render line while rendering is enabled.
 void Ppu::render_pipeline() {
@@ -287,13 +313,14 @@ void Ppu::render_pipeline() {
     secondary_oam_.fill(0xFF);  // dots 1-64 clear secondary OAM
   } else if (c == 65) {
     if (scanline_ < 240) evaluate_sprites();
-    else sprite_count_ = 0, sprite0_next_ = false, overflow_dot_ = -1;
+    else sprite_count_ = 0, sprite0_next_ = false, overflow_dot_ = -1, extra_count_ = 0;
   }
   if (c == overflow_dot_) {
     sprite_overflow_ = true;
     overflow_dot_ = -1;  // once: it must not fire again on a later line
   }
-  if (c == 257) sprite0_line_ = sprite0_next_;  // this line's pixels are done: hand over to the next
+  if (c == 257) sprite0_line_ = sprite0_next_;
+  if (c == 320) fetch_extras();  // (after the hardware's own fetches, with the same banks)  // this line's pixels are done: hand over to the next
   if (c >= 257 && c <= 320) {  // eight 8-dot slots: two garbage nametable fetches, then the pattern bytes
     const int k = (c - 257) & 7;
     const int slot = (c - 257) >> 3;
@@ -327,6 +354,20 @@ void Ppu::emit_pixel() {
         sp_pal = s.attr & 3;
         sp_behind = (s.attr & 0x20) != 0;
         sp_is_zero = (i == 0) && sprite0_line_;
+      }
+    }
+  }
+  if (!sp_px && extras_line_ && (mask_ & 0x10)) {  // (behind the 8: they come later in OAM)
+    for (int i = 0; i < extras_line_; ++i) {
+      const SpriteUnit& s = extras_[static_cast<size_t>(i)];
+      const int dx = x - s.x;
+      if (dx < 0 || dx > 7) continue;
+      const u8 px = static_cast<u8>((((s.hi << dx) & 0x80) ? 2 : 0) | (((s.lo << dx) & 0x80) ? 1 : 0));
+      if (px) {
+        sp_px = px;
+        sp_pal = s.attr & 3;
+        sp_behind = (s.attr & 0x20) != 0;
+        break;
       }
     }
   }
