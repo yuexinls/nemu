@@ -73,6 +73,7 @@ class Ppu {
   struct Line {  // the current line's layers
     std::array<std::array<u16, 512>, 4> bg_color{};  // 15-bit colour (512: Mode 5/6, else 256)
     std::array<std::array<u8, 512>, 4> bg_z{};       // depth (higher in front); 0 transparent
+    std::array<std::array<u8, 512>, 4> bg_cg{};      // CGRAM index the colour came from (direct: 0)
     std::array<u8, 256> obj_index{};  // CGRAM index (0: none)
     std::array<u8, 256> obj_prio{};
   };
@@ -84,6 +85,11 @@ class Ppu {
   void compose(int x0, int x1);
   void finish_frame();
   int beam_x() const;
+  // While the PPU draws, it owns CGRAM's and OAM's address lines: the CPU's
+  // accesses go to whatever the PPU is reading at that moment.
+  bool drawing_cgram() const;  // visible line, display on, H 88-1095
+  bool drawing_oam() const;    // display on, V before vblank (evaluation runs all line)
+  u16 oam_beam_address() const;
 
   std::vector<u32> fb_ = std::vector<u32>(512 * 478, 0);   // 512 wide always
   std::vector<u32> out256_ = std::vector<u32>(256 * 478, 0);
@@ -97,6 +103,9 @@ class Ppu {
   int mosaic_y_ = 1, mosaic_count_ = 0;
   bool time_over_ = false, range_over_ = false;  // STAT77 bits 7 and 6
   u16 fixed_color_ = 0;     // COLDATA
+  u8 cg_beam_ = 0;          // the CGRAM index of the last pixel drawn
+  int display_on_line_ = -1;  // the line (and H) on which INIDISP last ended a forced blank
+  int display_on_h_ = 0;
   Line ln_;
   u16 vram_address() const;  // with VMAIN's remapping
   bool vram_writable() const;

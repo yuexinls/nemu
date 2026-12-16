@@ -88,7 +88,9 @@ struct Screen {
     const char c = "0123456789ABCDEF"[v];
     tile(addr, bpp, std::vector<std::string>(8, std::string(8, c)));
   }
+  // (OAM, too, is the PPU's while it draws, line 0 included: force blank.)
   void sprite(int n, int x, int y, u8 chr, u8 attr, bool large = false) {
+    w(0x00, 0x80);
     w(0x02, static_cast<u8>(n * 2));
     w(0x03, static_cast<u8>((n * 2) >> 8));
     w(0x04, static_cast<u8>(x));
@@ -103,6 +105,7 @@ struct Screen {
     for (u8 b : high) w(0x04, b);
     w(0x02, 0);
     w(0x03, 0);
+    w(0x00, inidisp);
   }
   void show(int brightness = 15) { w(0x00, inidisp = static_cast<u8>(brightness)); }
   void frame() { s->run_frame(); }
@@ -554,6 +557,72 @@ int main(int, char**) {
     std::printf("mid-line write lands at pixel %d\n", edge);
     CHECK(edge > 128 && edge < 200);
     CHECK_EQ(s.px(0, 100), red);
+  }
+
+  // --- while the PPU draws, CGRAM and OAM accesses go where the PPU is reading ---
+  auto irq_rom = [](std::initializer_list<u8> handler, bool nmi_blank) {
+    RomBuilder b;
+    b.native();
+    b.code({0xA9, 100, 0x8D, 0x09, 0x42, 0x9C, 0x0A, 0x42});  // VTIME 100
+    b.code({0xA9, 128, 0x8D, 0x07, 0x42, 0x9C, 0x08, 0x42});  // HTIME 128
+    b.sta(0x4200, 0xB0);                                     // NMI + H/V IRQ
+    b.code({0x58});                                          // CLI
+    b.loop();
+    b.org(0x9000);  // NMI: forced blank again (or nothing)
+    if (nmi_blank) b.code({0xA9, 0x8F, 0x8D, 0x00, 0x21});
+    b.code({0x40});
+    b.org(0x9100);  // IRQ
+    b.code({0xAD, 0x11, 0x42});
+    b.code(handler);
+    b.code({0x40});
+    return b;
+  };
+  {  // a CGRAM write mid-line lands on the colour being drawn (BG1's index 1), not on 5
+    RomBuilder b = irq_rom({0xA9, 0x05, 0x8D, 0x21, 0x21, 0xA9, 0xE0, 0x8D, 0x22, 0x21, 0xA9, 0x03, 0x8D, 0x22, 0x21}, false);
+    Screen s(&b);
+    mode1(s);
+    s.solid(0x1000 + 16, 4, 1);
+    s.color(1, bgr(31, 0, 0));
+    s.vram(0x0400, std::vector<u16>(32 * 32, 0x0001));
+    s.w(0x2C, 0x01);
+    s.show();
+    s.frame();
+    s.frame();
+    CHECK_EQ(s.ppu().cgram()[1], bgr(0, 31, 0));
+    CHECK_EQ(s.ppu().cgram()[5], 0);
+    s.frame();
+    CHECK_EQ(s.px(10, 10), rgb(bgr(0, 31, 0)));
+    // In forced blank (or vblank) the address is the CPU's again.
+    s.w(0x00, 0x80);
+    s.color(5, bgr(0, 0, 31));
+    CHECK_EQ(s.ppu().cgram()[5], bgr(0, 0, 31));
+  }
+  {  // an OAM write mid-line lands on the sprite being evaluated, not on sprite 0
+    RomBuilder b = irq_rom({0x9C, 0x02, 0x21, 0x9C, 0x03, 0x21, 0xA9, 0x11, 0x8D, 0x04, 0x21, 0xA9, 0x22, 0x8D, 0x04, 0x21}, false);
+    Screen s(&b);
+    s.show();
+    s.frame();
+    CHECK(s.ppu().oam()[0] != 0x11);
+    int found = -1;
+    for (int i = 0; i + 1 < 512; i += 2)
+      if (s.ppu().oam()[static_cast<size_t>(i)] == 0x11 && s.ppu().oam()[static_cast<size_t>(i + 1)] == 0x22) found = i;
+    std::printf("mid-line OAM write landed at byte %d\n", found);
+    CHECK(found > 0);
+  }
+  {  // the display switched on mid-frame: no sprites on that line or the next
+    RomBuilder b = irq_rom({0xA9, 0x0F, 0x8D, 0x00, 0x21}, true);
+    Screen s(&b);
+    mode1(s);
+    s.solid(0x4000 + 16, 4, 1);
+    s.color(129, bgr(31, 31, 0));
+    s.w(0x2C, 0x10);
+    s.sprite(0, 0, 95, 1, 0x00);  // 8x8: lines 96-103 (rows 95-102)
+    s.frame();
+    s.frame();
+    CHECK_EQ(s.px(0, 98), 0u);                       // line 99: still forced blank
+    CHECK_EQ(s.px(200, 99), rgb(bgr(4, 4, 4)));      // line 100: on from mid-line, no sprite
+    CHECK_EQ(s.px(0, 100), rgb(bgr(4, 4, 4)));       // line 101: evaluated in blank, no sprite
+    CHECK_EQ(s.px(0, 101), rgb(bgr(31, 31, 0)));     // line 102: back
   }
 
   // --- save states: the same pictures afterwards ---

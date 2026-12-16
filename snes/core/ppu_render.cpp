@@ -101,6 +101,24 @@ int clip10(int v) { return (v & 0x2000) ? (v | ~1023) : (v & 1023); }  // Mode 7
 // the line is done.
 int Ppu::beam_x() const { return std::clamp((cpu_->hcounter() - 72) >> 2, 0, 256); }
 
+bool Ppu::drawing_cgram() const {
+  if (!cpu_ || forced_blank()) return false;
+  const int v = cpu_->vcounter(), h = cpu_->hcounter();
+  return v >= 1 && v < vdisp() && h >= 88 && h < 1096;
+}
+
+bool Ppu::drawing_oam() const { return cpu_ && !forced_blank() && cpu_->vcounter() < vdisp(); }
+
+// What the sprite logic reads at the beam: during the line's first 256 dots,
+// range evaluation (a sprite every 2 dots, from the first); then the tile
+// fetch, through the high table.
+u16 Ppu::oam_beam_address() const {
+  const int dot = cpu_->hcounter() >> 2;
+  const int first = (oam_reload_ & 0x8000) ? (oam_addr_ >> 2) & 0x7F : 0;
+  if (dot < 256) return static_cast<u16>(((first + dot / 2) & 127) * 4);
+  return static_cast<u16>(0x200 | (((dot - 256) / 2) & 0x1F));
+}
+
 void Ppu::catch_up() {
   if (!cpu_) return;
   const int v = cpu_->vcounter();
@@ -266,8 +284,9 @@ void Ppu::draw_bg(int bg, int x0, int x1) {
         continue;
       }
       const int pal = (entry >> 10) & 7;
-      color[out] = direct ? direct_color(idx, pal)
-                          : cgram_[(pal_base + (bpp == 8 ? 0 : pal << pal_shift) + idx) & 0xFF];
+      const u8 cg = static_cast<u8>((pal_base + (bpp == 8 ? 0 : pal << pal_shift) + idx) & 0xFF);
+      color[out] = direct ? direct_color(idx, pal) : cgram_[cg];
+      ln_.bg_cg[bg][out] = direct ? 0 : cg;
       z[out] = depth[(entry >> 13) & 1];
     }
   }
@@ -310,6 +329,7 @@ void Ppu::draw_mode7(int bg, int x0, int x1) {
       continue;
     }
     color[x] = direct ? direct_color(pixel, 0) : cgram_[pixel];
+    ln_.bg_cg[bg][x] = direct ? 0 : static_cast<u8>(pixel);
     z[x] = depth[prio];
   }
 }
@@ -321,7 +341,10 @@ void Ppu::draw_mode7(int bg, int x0, int x1) {
 // first in OAM order is on top, whatever the priorities.
 void Ppu::eval_sprites(int v) {
   ln_.obj_index.fill(0);
-  if (forced_blank()) return;
+  // The evaluation runs during the line before (from about dot 22); with the
+  // display still off then (turned on later in that line, or during this
+  // one), this line has no sprites.
+  if (forced_blank() || display_on_line_ == v || (display_on_line_ == v - 1 && display_on_h_ >= 88)) return;
   const u8 obsel = regs_[0x01];
   const int* size = kObjSize[obsel >> 5];
   const u16 base = static_cast<u16>((obsel & 7) << 13);
@@ -440,26 +463,29 @@ void Ppu::compose(int x0, int x1) {
       int layer;
       bool obj_math;
       bool any;
+      u8 cg;
     };
     auto pick = [&](u8 on, u8 win, int sub) -> Pick {
-      Pick p{cgram_[0], 5, false, false};
+      Pick p{cgram_[0], 5, false, false, 0};
       int best = 0;
       const u8 show = on & ~(win & masked);
       const int i = bg_hires ? x * 2 + sub : x;
       for (int bg = 0; bg < 4; ++bg) {
         if (!(show & (1 << bg))) continue;
         const int zz = ln_.bg_z[bg][static_cast<size_t>(i)];
-        if (zz > best) best = zz, p = {ln_.bg_color[bg][static_cast<size_t>(i)], bg, false, true};
+        if (zz > best)
+          best = zz, p = {ln_.bg_color[bg][static_cast<size_t>(i)], bg, false, true, ln_.bg_cg[bg][static_cast<size_t>(i)]};
       }
       const u8 oi = ln_.obj_index[static_cast<size_t>(x)];
       if ((show & 0x10) && oi) {
         const int zz = depth.obj[ln_.obj_prio[static_cast<size_t>(x)]];
-        if (zz > best) p = {cgram_[oi], 4, oi >= 192, true};
+        if (zz > best) p = {cgram_[oi], 4, oi >= 192, true, oi};
       }
       return p;
     };
     const Pick main = pick(tm, tmw, 1);
     const Pick sub = pick(ts, tsw, 0);
+    cg_beam_ = main.cg;
 
     // Colour math, on the main screen.
     const bool cw = masked & 0x20;

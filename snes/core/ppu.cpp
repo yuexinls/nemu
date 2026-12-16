@@ -54,6 +54,8 @@ void Ppu::reset() {
   counters_latched_ = false;
   line_ = -1;
   line_x_ = 0;
+  cg_beam_ = 0;
+  display_on_line_ = -1;
   frame_interlace_ = interlace();
   frame_overscan_ = overscan();
   frame_hires_ = false;
@@ -100,7 +102,8 @@ u8 Ppu::read(u8 reg, u8 cpu_mdr) {
       if (cpu_->counter_latch_enabled()) latch_counters();
       return cpu_mdr;
     case 0x38: {  // OAMDATAREAD
-      const u16 a = oam_addr_;
+      catch_up();
+      const u16 a = drawing_oam() ? oam_beam_address() : oam_addr_;
       ppu1_mdr_ = (a & 0x200) ? oam_[512 + (a & 0x1F)] : oam_[a];
       oam_addr_ = (oam_addr_ + 1) & 0x3FF;
       return ppu1_mdr_;
@@ -120,7 +123,8 @@ u8 Ppu::read(u8 reg, u8 cpu_mdr) {
       }
       return ppu1_mdr_;
     case 0x3B: {  // CGDATAREAD: low, then high (bit 7: open bus)
-      const u16 c = cgram_[cgaddr_];
+      catch_up();
+      const u16 c = cgram_[drawing_cgram() ? cg_beam_ : cgaddr_];
       if (!cg_high_) {
         ppu2_mdr_ = u8(c);
       } else {
@@ -172,7 +176,13 @@ void Ppu::write(u8 reg, u8 data) {
     bgofs_latch1_ = data;
   };
   switch (reg) {
-    case 0x00: inidisp_ = data; break;
+    case 0x00:
+      if ((inidisp_ & 0x80) && !(data & 0x80) && cpu_) {
+        display_on_line_ = cpu_->vcounter();
+        display_on_h_ = cpu_->hcounter();
+      }
+      inidisp_ = data;
+      break;
     case 0x02:
       oam_reload_ = u16((oam_reload_ & 0x8100) | data);
       oam_addr_ = u16((oam_reload_ & 0x1FF) << 1);
@@ -182,7 +192,7 @@ void Ppu::write(u8 reg, u8 data) {
       oam_addr_ = u16((oam_reload_ & 0x1FF) << 1);
       break;
     case 0x04: {  // OAMDATA: the low table takes words (the even byte waits in a latch)
-      const u16 a = oam_addr_;
+      const u16 a = drawing_oam() ? oam_beam_address() | (oam_addr_ & 1) : oam_addr_;
       if (a & 0x200) {
         oam_[512 + (a & 0x1F)] = data;
       } else if (!(a & 1)) {
@@ -245,7 +255,8 @@ void Ppu::write(u8 reg, u8 data) {
       if (!cg_high_) {
         cg_latch_ = data;
       } else {
-        cgram_[cgaddr_++] = u16((data & 0x7F) << 8 | cg_latch_);
+        cgram_[drawing_cgram() ? cg_beam_ : cgaddr_] = u16((data & 0x7F) << 8 | cg_latch_);
+        ++cgaddr_;
       }
       cg_high_ = !cg_high_;
       break;
@@ -300,6 +311,9 @@ void Ppu::serialize(Archive& ar) {
   ar.io(frame_interlace_);
   ar.io(frame_overscan_);
   ar.io(frame_hires_);
+  ar.io(cg_beam_);
+  ar.io(display_on_line_);
+  ar.io(display_on_h_);
   if (ar.loading()) line_ = -1;  // (the line in progress is drawn again from its start)
 }
 
