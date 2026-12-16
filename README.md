@@ -28,6 +28,11 @@ cmake -B build
 ```
 (or point `-DNEMU_65816_TESTS_DIR=` at another copy's `v1` folder).
 
+SNES test ROMs (not included) go in `snes/tests/roms/`: gilyon's
+`cputest-basic.sfc` and `cputest-full.sfc` in `cputest/` (from the releases of
+github.com/gilyon/snes-tests), and PeterLemon's `CPU*.sfc` files, flat, in
+`peterlemon/` (from CPUTest/CPU in github.com/PeterLemon/SNES).
+
 ## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
 ```
 cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"

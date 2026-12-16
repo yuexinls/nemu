@@ -277,6 +277,14 @@ std::string run(const Test& t, TestBus& bus) {
   cpu.normalize();
 
   const u8 opcode = bus.peek(u32(t.initial.pbr) << 16 | u32(t.initial.pc));
+  // The one place this suite and the hardware differ: (d,x) in emulation mode
+  // with DL != 0 when the pointer's first byte is at $xxFF. The suite reads
+  // the second byte from the next page; a real 65816 stays in the page
+  // (gilyon's cputest, run on hardware, checks it). Such tests are skipped.
+  if (t.initial.e && (t.initial.d & 0xFF) && (opcode & 0x1F) == 0x01) {
+    const u8 operand = bus.peek(u32(t.initial.pbr) << 16 | u16(t.initial.pc + 1));
+    if (((t.initial.d + operand + (t.initial.x & 0xFF)) & 0xFF) == 0xFF) return "skip";
+  }
   size_t expected_cycles = 0;
   for (const BusCycle& c : t.cycles)
     if (c.addr >= 0 || c.pins != "--------") ++expected_cycles;
@@ -378,7 +386,7 @@ int main(int argc, char** argv) {
   }
 
   TestBus bus;
-  long long total = 0, passed = 0;
+  long long total = 0, passed = 0, skipped = 0;
   int files_failed = 0, files_missing = 0;
   const auto start = std::chrono::steady_clock::now();
   for (const std::string& name : names) {
@@ -399,7 +407,10 @@ int main(int argc, char** argv) {
         parse_test(j, t);
         ++n;
         const std::string diff = run(t, bus);
-        if (diff.empty()) {
+        if (diff == "skip") {
+          --n;
+          ++skipped;
+        } else if (diff.empty()) {
           ++ok;
         } else if (shown < (verbose ? 3 : 1)) {
           ++shown;
@@ -416,8 +427,9 @@ int main(int argc, char** argv) {
     }
   }
   const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  std::printf("65816: %lld/%lld tests passed (%zu files, %d with failures, %d missing) in %.1f s\n", passed, total,
-              names.size(), files_failed, files_missing, secs);
+  std::printf("65816: %lld/%lld tests passed (%zu files, %d with failures, %d missing) in %.1f s;"
+              " %lld skipped where the suite differs from hardware ((d,x) in emulation mode, see run())\n",
+              passed, total, names.size(), files_failed, files_missing, secs, skipped);
   if (files_missing == static_cast<int>(names.size())) {
     std::printf("no test files found in %s\n", dir.string().c_str());
     return 2;

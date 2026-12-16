@@ -128,8 +128,13 @@ W65816::Ea W65816::resolve(Mode mode, Access access) {
       const u8 offset = fetch();
       idle_dl();
       idle();
-      const u8 lo = read(direct(u32(offset) + r_.x));
-      const u8 hi = read(direct(u32(offset) + r_.x + 1));
+      // In emulation mode the pointer's second byte stays in the first one's
+      // page, even when DL != 0 (hardware, per gilyon's cputest; SingleStepTests
+      // and the datasheet say otherwise: w65816_test knows the cases).
+      const u32 lo_addr = direct(u32(offset) + r_.x);
+      const u32 hi_addr = r_.e ? (lo_addr & 0xFF00) | ((lo_addr + 1) & 0xFF) : direct(u32(offset) + r_.x + 1);
+      const u8 lo = read(lo_addr);
+      const u8 hi = read(hi_addr);
       return {Ea::Long, bank | u32(lo | hi << 8)};
     }
     case Mode::StackRel: {

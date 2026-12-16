@@ -48,7 +48,7 @@ add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
 
-# ---- SNES core (M14: the 65C816 CPU; the rest of the console comes in M15+) ----
+# ---- SNES core (M14: the 65C816; M15: the 5A22 system, PPU registers, cartridge) ----
 file(GLOB SNES_CORE_SOURCES CONFIGURE_DEPENDS snes/core/*.cpp)
 add_library(snes_core STATIC ${SNES_CORE_SOURCES})
 target_include_directories(snes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -237,6 +237,33 @@ if(EXISTS ${NEMU_65816_TESTS_DIR}/00.n.json)
   set_tests_properties(w65816_singlestep PROPERTIES TIMEOUT 1200)
 else()
   message(STATUS "65816 SingleStepTests not found in ${NEMU_65816_TESTS_DIR}: skipping w65816_singlestep")
+endif()
+
+# ---- SNES: the 5A22 system ----
+add_executable(snes_system_test snes/tests/snes_system_test.cpp)
+target_link_libraries(snes_system_test PRIVATE snes_core)
+add_test(NAME snes_system_test COMMAND snes_system_test)
+add_executable(snes_text_runner snes/tests/snes_text_runner.cpp)
+target_link_libraries(snes_text_runner PRIVATE snes_core)
+set(NEMU_SNES_ROMS ${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/roms CACHE PATH "Folder with the SNES test ROM folders")
+# gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
+foreach(rom basic full)
+  if(EXISTS ${NEMU_SNES_ROMS}/cputest/cputest-${rom}.sfc)
+    add_test(NAME snes_cputest_${rom} COMMAND snes_text_runner ${NEMU_SNES_ROMS}/cputest/cputest-${rom}.sfc
+             --pass Success --fail Failed --press-a "Press A" --frames 6000)
+  else()
+    message(STATUS "cputest-${rom}.sfc not found in ${NEMU_SNES_ROMS}/cputest: skipping snes_cputest_${rom}")
+  endif()
+endforeach()
+# PeterLemon's CPU tests (github.com/PeterLemon/SNES, CPUTest/CPU/*/CPU*.sfc), flat in peterlemon/
+file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc)
+if(NEMU_PETERLEMON_ROMS)
+  foreach(rom ${NEMU_PETERLEMON_ROMS})
+    get_filename_component(name ${rom} NAME_WE)
+    add_test(NAME snes_peterlemon_${name} COMMAND snes_text_runner ${rom} --pass PASS --fail FAIL --frames 900 --run-all)
+  endforeach()
+else()
+  message(STATUS "PeterLemon CPU tests not found in ${NEMU_SNES_ROMS}/peterlemon: skipping snes_peterlemon_*")
 endif()
 endif()  # NEMU_BUILD_TESTS
 

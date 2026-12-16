@@ -1,0 +1,61 @@
+// Copyright (c) 2026 Nemu
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+#include <string>
+#include <vector>
+
+#include "common/archive.h"
+#include "common/types.h"
+
+namespace emu::snes {
+
+enum class Region : u8 { Ntsc, Pal };
+
+// A SNES cartridge: the ROM, its battery RAM, and how both appear in the
+// 24-bit address space. The memory map comes from the internal header, found
+// by scoring the three places it can be (LoROM $7FC0, HiROM $FFC0, ExHiROM
+// $40FFC0) the way most emulators do. Carts with coprocessors are recognised
+// (M20+ adds them) but load as plain carts for now.
+class Cartridge {
+ public:
+  enum class Map : u8 { LoRom, HiRom, ExHiRom };
+
+  // `data`: the file; a 512-byte copier header (size % 1024 == 512) is dropped.
+  bool load(std::vector<u8> data, std::string& error);
+
+  // The cartridge's answer to an address, or false (nothing there: open bus).
+  bool read(u32 addr, u8& value) const;
+  bool write(u32 addr, u8 value);  // false: nothing there
+
+  Map map() const { return map_; }
+  Region region() const { return region_; }
+  bool fast_rom() const { return fast_rom_; }  // the header asks for 6-clock ROM in banks $80+
+  const std::string& title() const { return title_; }
+  u8 chipset() const { return chipset_; }       // header $FFD6
+  bool has_coprocessor() const { return (chipset_ & 0x0F) >= 0x03; }  // (DSP, SuperFX, SA-1, ...)
+  const std::vector<u8>& rom() const { return rom_; }
+  std::vector<u8>& sram() { return sram_; }
+  int header_offset() const { return header_; }  // where the header was found (in the ROM)
+
+  void serialize(Archive& ar) { ar.io(sram_); }
+
+ private:
+  int score_header(u32 offset) const;
+  u32 rom_offset(u32 addr, bool& ok) const;
+  static u32 mirror(u32 addr, u32 size);
+
+  std::vector<u8> rom_;
+  std::vector<u8> sram_;
+  Map map_ = Map::LoRom;
+  Region region_ = Region::Ntsc;
+  bool fast_rom_ = false;
+  u8 chipset_ = 0;
+  int header_ = 0x7FC0;
+  std::string title_;
+};
+
+}  // namespace emu::snes

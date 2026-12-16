@@ -32,6 +32,7 @@ class Archive {
   size_t remaining() const { return buf_.size() - pos_; }
 
   void bytes(void* data, size_t n) {
+    if (n == 0) return;  // (an empty vector's data() may be null: memcpy must not see it)
     if (saving()) {
       const u8* p = static_cast<const u8*>(data);
       buf_.insert(buf_.end(), p, p + n);
