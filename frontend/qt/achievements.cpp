@@ -156,19 +156,13 @@ void Achievements::send(const QString& url, const QByteArray& post, const QStrin
   rc_client_get_user_agent_clause(client_, clause, sizeof clause);
   request.setRawHeader("User-Agent", (userAgent() + " " + QString::fromUtf8(clause)).toUtf8());
   request.setTransferTimeout(30000);
-  QNetworkReply* reply;
-  if (post.isEmpty()) {
-    reply = net_.get(request);
-  } else {
+  if (!post.isEmpty()) {
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       content_type.isEmpty() ? QStringLiteral("application/x-www-form-urlencoded") : content_type);
-    reply = net_.post(request, post);
   }
-  connect(reply, &QNetworkReply::finished, this, [reply, done] {
-    reply->deleteLater();
-    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+  net_.send(request, post, this, [done](const Network::Result& r) {
     // No HTTP answer at all (offline, timeout): rc_client retries those later.
-    done(status.isValid() ? status.toInt() : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR, reply->readAll());
+    done(r.status ? r.status : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR, r.data);
   });
 }
 

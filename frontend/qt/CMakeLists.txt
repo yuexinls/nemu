@@ -53,7 +53,7 @@ qt_add_qml_module(nemu_qt_ui
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
-          screenshots.h screenshots.cpp)
+          screenshots.h screenshots.cpp network.h network.cpp)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network Qt6::Svg rcheevos)
 
@@ -85,6 +85,16 @@ if(NEMU_BUILD_TESTS AND TARGET Qt6::Test)
   add_test(NAME library_test COMMAND library_test)
   if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
     set_tests_properties(library_test PROPERTIES
+      ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+  endif()
+
+  qt_add_executable(network_test tests/network_test.cpp)
+  target_link_libraries(network_test PRIVATE nemu_qt_ui Qt6::Test)
+  set_target_properties(network_test PROPERTIES WIN32_EXECUTABLE FALSE MACOSX_BUNDLE FALSE
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
+  add_test(NAME network_test COMMAND network_test)
+  if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+    set_tests_properties(network_test PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
   endif()
 

@@ -103,6 +103,13 @@ int main(int argc, char** argv) {
     }
   }
   samples.resize(wanted);
+  // A 20 ms fade at the end: music cut off mid-wave ends on a click otherwise
+  // (a property of stopping the recording, not of the DSP).
+  const size_t fade = std::min<size_t>(samples.size() / 2, rate / 50);
+  for (size_t i = 0; i < fade; ++i) {
+    const size_t frame = samples.size() / 2 - fade + i;
+    for (int ch = 0; ch < 2; ++ch) samples[frame * 2 + ch] = s16(samples[frame * 2 + ch] * int(fade - 1 - i) / int(fade));
+  }
   int peak = 0;
   for (s16 s : samples) peak = std::max(peak, s < 0 ? -int(s) : int(s));
   if (!write_wav(out, samples, rate)) {

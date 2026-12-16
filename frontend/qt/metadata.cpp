@@ -62,11 +62,9 @@ void Metadata::fetchBadges(const QStringList& urls) {
     const QString file = library_->badgeFile(url);
     if (file.isEmpty() || QFileInfo::exists(file)) continue;
     badges_in_flight_.insert(url);
-    QNetworkReply* reply = net_.get(request(QUrl(url)));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url, file] {
-      reply->deleteLater();
+    net_.get(request(QUrl(url)), this, [this, url, file](const Network::Result& r) {
       badges_in_flight_.remove(url);
-      const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+      const QByteArray data = r.error == QNetworkReply::NoError ? r.data : QByteArray();
       QImage img;
       if (!data.isEmpty() && img.loadFromData(data)) {
         QDir().mkpath(QFileInfo(file).absolutePath());
@@ -141,11 +139,9 @@ void Metadata::loadDatabase(const QString& system) {
   }
   db_loading_.insert(system);
   emit busyChanged();
-  QNetworkReply* reply = net_.get(request(join(sources_.database, {name + ".dat"})));
-  connect(reply, &QNetworkReply::finished, this, [this, reply, system, file] {
-    reply->deleteLater();
+  net_.get(request(join(sources_.database, {name + ".dat"})), this, [this, system, file](const Network::Result& r) {
     db_loading_.remove(system);
-    QByteArray dat = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+    QByteArray dat = r.error == QNetworkReply::NoError ? r.data : QByteArray();
     if (dat.contains("clrmamepro")) {
       QDir().mkpath(QFileInfo(file).absolutePath());
       QFile f(file);
@@ -156,7 +152,7 @@ void Metadata::loadDatabase(const QString& system) {
     }
     if (dat.isEmpty()) {
       db_failed_.insert(system);  // (until the next start; box art goes by file names meanwhile)
-      qWarning("metadata: no game database for %s (%s)", qPrintable(system), qPrintable(reply->errorString()));
+      qWarning("metadata: no game database for %s (%s)", qPrintable(system), qPrintable(r.error_string));
     }
     databaseReady(system, dat);
     emit busyChanged();
@@ -207,10 +203,8 @@ void Metadata::pump() {
 
 void Metadata::fetch(Job job) {
   const QUrl url = QUrl::fromEncoded(job.urls.takeFirst().toUtf8());
-  QNetworkReply* reply = net_.get(request(url));
-  connect(reply, &QNetworkReply::finished, this, [this, reply, job] {
-    reply->deleteLater();
-    const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+  net_.get(request(url), this, [this, job](const Network::Result& r) mutable {
+    const QByteArray data = r.error == QNetworkReply::NoError ? r.data : QByteArray();
     QImage img;
     if (!data.isEmpty() && img.loadFromData(data, "PNG") && library_) {
       const QString path = library_->boxartPath(job.hash);
@@ -223,8 +217,7 @@ void Metadata::fetch(Job job) {
     } else if (!job.urls.isEmpty()) {
       fetch(job);  // the next source
       return;
-    } else if (library_ && (reply->error() == QNetworkReply::ContentNotFoundError ||
-                            reply->error() == QNetworkReply::NoError)) {
+    } else if (library_ && (r.error == QNetworkReply::ContentNotFoundError || r.error == QNetworkReply::NoError)) {
       library_->setBoxart(job.hash, false);  // none anywhere: ask again in kRetryDays
     }  // (other errors - offline - are retried at the next start)
     --active_;

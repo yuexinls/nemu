@@ -6,7 +6,6 @@
 
 #pragma once
 #include <QByteArray>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -18,6 +17,8 @@
 #include "common/console.h"
 
 struct rc_client_t;
+
+#include "frontend/qt/network.h"
 
 namespace emu::frontend {
 
@@ -112,7 +113,7 @@ class Achievements : public QObject {
   void setGame(bool active, const QString& status);
 
   rc_client_t* client_ = nullptr;
-  QNetworkAccessManager net_;
+  Network net_;
   Transport transport_;
   bool busy_ = false;
   bool game_active_ = false;

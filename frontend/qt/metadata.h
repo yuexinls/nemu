@@ -7,7 +7,6 @@
 #pragma once
 #include <QDateTime>
 #include <QHash>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -18,6 +17,7 @@
 #include <deque>
 
 #include "frontend/qt/library.h"
+#include "frontend/qt/network.h"
 
 namespace emu::frontend {
 
@@ -92,7 +92,7 @@ class Metadata : public QObject {
   QPointer<Library> library_;
   QString data_dir_;
   Sources sources_;
-  QNetworkAccessManager net_;
+  Network net_;
   QTimer debounce_;
   bool enabled_ = true;
   QHash<QString, QHash<QString, QString>> names_;  // system -> (sha1 -> name)
