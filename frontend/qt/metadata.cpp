@@ -160,8 +160,49 @@ void Metadata::loadDatabase(const QString& system) {
   });
 }
 
+namespace {
+
+// A title without its tags, for comparing: "Star Fox (USA) (Rev 2)" -> "starfox".
+QString bare_title(const QString& name) {
+  QString out;
+  for (const QChar c : name) {
+    if (c == '(' || c == '[') break;
+    if (c.isLetterOrNumber()) out += c.toLower();
+  }
+  return out;
+}
+
+}  // namespace
+
+QString Metadata::guessName(const QStringList& names, const QString& file_base) {
+  const QString want = bare_title(file_base);
+  if (want.isEmpty()) return {};
+  // The file's region, from No-Intro or GoodTools tags.
+  const QString tags = file_base.mid(file_base.indexOf('(') < 0 ? file_base.size() : file_base.indexOf('('));
+  auto has = [&](std::initializer_list<const char*> keys) {
+    for (const char* k : keys)
+      if (tags.contains(QLatin1String(k), Qt::CaseInsensitive)) return true;
+    return false;
+  };
+  QString region = has({"(U)", "USA", "(UE)", "(JU)"}) ? "(USA" : has({"(E)", "Europe"}) ? "(Europe" : has({"(J)", "Japan"}) ? "(Japan" : "";
+  QString best;
+  int best_score = -1;
+  for (const QString& n : names) {
+    if (bare_title(n) != want) continue;
+    int score = 1000 - n.size();  // the plainest (fewest tags) first
+    if (!region.isEmpty() && n.contains(region)) score += 10000;
+    else if (region.isEmpty() && (n.contains("(USA") || n.contains("(World"))) score += 5000;
+    if (n.contains("(Beta") || n.contains("(Proto") || n.contains("(Demo") || n.contains("(Sample")) score -= 3000;
+    if (score > best_score) best_score = score, best = n;
+  }
+  return best;
+}
+
 void Metadata::databaseReady(const QString& system, const QByteArray& dat) {
   names_.insert(system, parseDat(dat));
+  QStringList all = names_[system].values();
+  all.removeDuplicates();
+  all_names_.insert(system, all);
   debounce_.start();
 }
 
@@ -177,10 +218,13 @@ void Metadata::refresh() {
     }
     const QString official = names_[g.system].value(g.hash);
     if (!official.isEmpty() && g.db_name != official) library_->setDbName(g.hash, official);
+    // Not in the database by contents: box art by the closest name to the file's.
+    const QString guessed = official.isEmpty() ? guessName(all_names_.value(g.system), QFileInfo(g.path).completeBaseName()) : QString();
     if (queued_.contains(g.hash)) continue;
     if (g.boxart_state == 1 && QFileInfo::exists(g.boxart)) continue;
     if (g.boxart_state == 2 && now - g.boxart_time < kRetryDays * kDayMs) continue;
-    Job job{g.hash, g.system, official.isEmpty() ? QFileInfo(g.path).completeBaseName() : official, {}};
+    Job job{g.hash, g.system,
+            !official.isEmpty() ? official : !guessed.isEmpty() ? guessed : QFileInfo(g.path).completeBaseName(), {}};
     const QString file = thumbnailName(job.name) + ".png";
     job.urls << join(sources_.thumbnails, {system, "Named_Boxarts", file}).toString(QUrl::FullyEncoded);
     QString repo = system;
@@ -220,6 +264,7 @@ void Metadata::fetch(Job job) {
       return;
     } else if (library_ && (r.error == QNetworkReply::ContentNotFoundError || r.error == QNetworkReply::NoError)) {
       library_->setBoxart(job.hash, false);  // none anywhere: ask again in kRetryDays
+      qInfo("metadata: no box art for \"%s\" (%s)", qPrintable(job.name), qPrintable(job.system));
     }  // (other errors - offline - are retried at the next start)
     --active_;
     queued_.remove(job.hash);

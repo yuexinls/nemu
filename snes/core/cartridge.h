@@ -38,6 +38,15 @@ class Cartridge {
   u8 chipset() const { return chipset_; }       // header $FFD6
   bool has_coprocessor() const { return (chipset_ & 0x0F) >= 0x03; }  // (DSP, SuperFX, SA-1, ...)
   bool super_fx() const { return has_coprocessor() && (chipset_ >> 4) == 0x1; }
+  // The uPD7725 DSPs: the header says "DSP"; which one, only the game's title tells.
+  bool nec_dsp() const { return has_coprocessor() && (chipset_ >> 4) == 0x0; }
+  int dsp_number() const {  // 1-4 (0: not a DSP cartridge)
+    if (!nec_dsp()) return 0;
+    if (title_.find("DUNGEON MASTER") != std::string::npos) return 2;
+    if (title_.rfind("SD", 0) == 0 && title_.size() >= 2 && title_.substr(title_.size() - 2) == "GX") return 3;
+    if (title_.find("TOP GEAR 3000") != std::string::npos || title_.find("TG3000") != std::string::npos) return 4;
+    return 1;
+  }
   const std::vector<u8>& rom() const { return rom_; }
   std::vector<u8>& sram() { return sram_; }
   int header_offset() const { return header_; }  // where the header was found (in the ROM)

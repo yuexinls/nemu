@@ -170,6 +170,7 @@ class Session {
   void do_flush_saves();
   void apply_ram_cheats();  // on the worker (or the caller's thread unthreaded) after each step
   std::string data_path(const char* kind, const std::string& name) const;
+  std::string firmware_dir() const;
   void import_beside_game();
   static std::string file_name(const std::string& path);
 

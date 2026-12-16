@@ -17,6 +17,7 @@
 #include "snes/core/cartridge.h"
 #include "snes/core/cpu.h"
 #include "snes/core/gsu.h"
+#include "snes/core/upd7725.h"
 #include "snes/core/ppu.h"
 
 namespace emu::snes {
@@ -66,6 +67,7 @@ class Snes {
     ppu_.end_line(cpu_.vcounter());
     apu_.catch_up(cpu_.clock());
     if (gsu_) sync_gsu();
+    if (nec_) sync_nec();
   }
 
   Cpu& cpu() { return cpu_; }
@@ -73,6 +75,9 @@ class Snes {
   Ppu& ppu() { return ppu_; }
   Cartridge& cartridge() { return cart_; }
   Gsu* gsu() { return gsu_.get(); }  // (a Super FX cartridge's)
+  Upd7725* dsp_chip() { return nec_.get(); }  // (a DSP-1..4 cartridge's)
+  // The firmware for a DSP cartridge (its program and data ROMs), before load().
+  void set_dsp_firmware(std::vector<u8> data) { dsp_firmware_ = std::move(data); }
   std::array<u8, 0x20000>& wram() { return wram_; }
   Region region() const { return region_; }
 
@@ -84,6 +89,19 @@ class Snes {
   // (its first 8 KiB) and $70-$71, ROM LoROM in $00-$3F and linear in $40-$5F.
   u8 gsu_read(u32 addr, u8 open_bus);
   void gsu_write(u32 addr, u8 data);
+  // Where a DSP's DR and SR are: banks, addresses, and the address bit that
+  // picks SR (the boards differ: LoROM up to 1 MiB, LoROM 2 MiB, HiROM, DSP-4).
+  struct NecMap {
+    u8 bank_lo = 0, bank_hi = 0;
+    u16 addr_lo = 0, addr_hi = 0, sr_bit = 0;
+  };
+  bool nec_at(u32 addr, bool& sr) const {
+    const u32 bank = (addr >> 16) & 0x7F, a = addr & 0xFFFF;
+    if (bank < nec_map_.bank_lo || bank > nec_map_.bank_hi || a < nec_map_.addr_lo || a > nec_map_.addr_hi) return false;
+    sr = a & nec_map_.sr_bit;
+    return true;
+  }
+  void sync_nec() { nec_->run_until(cpu_.clock(), Cpu::master_clock_hz(region_)); }
   void sync_gsu() {
     gsu_->run_until(cpu_.clock());
     cpu_.set_cart_irq(gsu_->irq());
@@ -100,6 +118,9 @@ class Snes {
   std::vector<ReadPatch> patches_;
   Cartridge cart_;
   std::unique_ptr<Gsu> gsu_;
+  std::unique_ptr<Upd7725> nec_;
+  NecMap nec_map_;
+  std::vector<u8> dsp_firmware_;
   Ppu ppu_;
   Cpu cpu_;
   Apu apu_;

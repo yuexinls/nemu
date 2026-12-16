@@ -6,6 +6,10 @@
 
 #include "snes/core/snes_console.h"
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+
 #include "common/archive.h"
 
 namespace emu::snes {
@@ -69,15 +73,38 @@ const SystemInfo& SnesConsole::system() const {
 
 bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   std::vector<u8> rom(data, data + size);
+  int probe_dsp = 0;
   {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
-    if (probe.has_coprocessor() && !probe.super_fx()) {  // (the Super FX runs: M20)
+    probe_dsp = probe.dsp_number();
+    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp()) {  // (Super FX: M20; DSP-1-4: M21)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }
   }
   auto fresh = std::make_unique<Snes>();
+  if (probe_dsp) {  // the DSP's firmware, from the player's firmware folder
+    const int n = probe_dsp;
+    std::vector<std::string> names;
+    if (n == 1) names = {"dsp1b.rom", "dsp1.rom"};
+    else names = {"dsp" + std::to_string(n) + ".rom"};
+    std::vector<u8> fw;
+    for (const std::string& name : names) {
+      auto utf8 = [](const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
+      std::ifstream f(utf8(firmware_dir_) / utf8(name), std::ios::binary);
+      if (f) {
+        fw.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        break;
+      }
+    }
+    if (fw.empty()) {
+      error = "this game needs the DSP-" + std::to_string(n) + " chip's firmware: put " + names[0] + " (8 KiB) in " +
+              (firmware_dir_.empty() ? std::string("the firmware folder") : firmware_dir_);
+      return false;
+    }
+    fresh->set_dsp_firmware(std::move(fw));
+  }
   std::optional<Region> region;
   if (region_choice_ == 1) region = Region::Ntsc;
   if (region_choice_ == 2) region = Region::Pal;

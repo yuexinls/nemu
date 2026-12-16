@@ -27,7 +27,7 @@ namespace emu::frontend {
 
 namespace {
 
-constexpr int kSchemaVersion = 4;
+constexpr int kSchemaVersion = 5;
 constexpr qint64 kMaxGameBytes = 1024ll * 1024 * 1024;  // nothing a supported system runs is near this
 
 qint64 now_s() { return QDateTime::currentSecsSinceEpoch(); }
@@ -127,6 +127,15 @@ bool Library::open(QString* error) {
         "unlock_time INTEGER, position INTEGER, PRIMARY KEY(hash, id))",
         "PRAGMA user_version = 4"};
     for (const char* sql : v4)
+      if (!q.exec(sql)) {
+        if (error) *error = "Cannot update the game library: " + q.lastError().text();
+        db.close();
+        return false;
+      }
+  }
+  if (version < 5) {  // M20: box art also by a matching title: look again for games that had none
+    const char* v5[] = {"UPDATE games SET boxart_state = 0 WHERE boxart_state = 2", "PRAGMA user_version = 5"};
+    for (const char* sql : v5)
       if (!q.exec(sql)) {
         if (error) *error = "Cannot update the game library: " + q.lastError().text();
         db.close();

@@ -10,6 +10,7 @@ nes/tests/roms/holymapperel/
 nes/tests/roms/games/
 snes/tests/data/
 snes/tests/roms/
+snes/tests/firmware/
 .vscode/
 __pycache__/
 HANDOFF.md

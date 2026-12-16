@@ -279,6 +279,7 @@ bool Session::load(const std::string& path) {
     }
   }
   apply_core_options(*target);
+  target->set_firmware_dir(firmware_dir());
   if (!target->load(data.data(), data.size(), err)) {
     error("Cannot load '" + file_name + "': " + err);
     return false;
@@ -402,6 +403,12 @@ std::string Session::data_path(const char* kind, const std::string& name) const 
   }
   return utf8_string(dir / utf8_path(name));
 }
+// <data>/firmware (beside the game without a data folder).
+std::string Session::firmware_dir() const {
+  if (options_.data_dir.empty()) return utf8_string(utf8_path(game_path_).parent_path());
+  return utf8_string(utf8_path(options_.data_dir) / "firmware");
+}
+
 std::string Session::save_path(const std::string& ext) const { return data_path("saves", game_name() + "." + ext); }
 
 std::string Session::state_path(int slot) const {

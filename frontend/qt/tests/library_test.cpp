@@ -231,6 +231,16 @@ int main(int argc, char** argv) {
 
   {  // Names and box art from libretro (servers replaced by local folders).
     CHECK(Metadata::thumbnailName("Tom & Jerry: A/B? <x> \"y\" `z` *|\\") == "Tom _ Jerry_ A_B_ _x_ _y_ _z_ ___");
+    {  // a file the database does not know by contents: the closest name by title and region
+      const QStringList names = {"Star Fox (Japan)", "Star Fox (USA)", "Star Fox (USA) (Rev 2)", "Starwing (Europe)",
+                                 "Star Fox 2 (Japan)", "Star Fox (USA) (Beta)"};
+      CHECK(Metadata::guessName(names, "Star Fox (U) (V1.2) [!]") == "Star Fox (USA)");
+      CHECK(Metadata::guessName(names, "Star Fox (J)") == "Star Fox (Japan)");
+      CHECK(Metadata::guessName(names, "star fox") == "Star Fox (USA)");
+      CHECK(Metadata::guessName(names, "Starwing (E) [!]") == "Starwing (Europe)");
+      CHECK(Metadata::guessName(names, "Star Fox 2") == "Star Fox 2 (Japan)");
+      CHECK(Metadata::guessName(names, "Stunt Race FX (U)").isEmpty());
+    }
     CHECK(Metadata::libretroSystem("nes") == "Nintendo - Nintendo Entertainment System");
     CHECK(Metadata::libretroSystem("test").isEmpty());
     const QByteArray zelda2 = nes_rom('L'), mario2 = nes_rom('S'), tom = nes_rom('T'), none = nes_rom('N');

@@ -11,6 +11,23 @@ namespace emu::snes {
 bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> region) {
   if (!cart_.load(std::move(rom), error)) return false;
   gsu_ = cart_.super_fx() ? std::make_unique<Gsu>(cart_.rom(), cart_.sram()) : nullptr;
+  nec_.reset();
+  if (cart_.nec_dsp()) {
+    if (dsp_firmware_.empty()) {
+      error = "this game needs the DSP-" + std::to_string(cart_.dsp_number()) + " chip's firmware";
+      return false;
+    }
+    nec_ = std::make_unique<Upd7725>();
+    if (!nec_->load_firmware(dsp_firmware_, error)) {
+      nec_.reset();
+      return false;
+    }
+    const bool big = cart_.rom().size() > 0x100000;
+    if (cart_.dsp_number() == 4) nec_map_ = {0x30, 0x3F, 0x8000, 0xFFFF, 0x4000};
+    else if (cart_.map() != Cartridge::Map::LoRom) nec_map_ = {0x00, 0x1F, 0x6000, 0x7FFF, 0x1000};
+    else if (big) nec_map_ = {0x60, 0x6F, 0x0000, 0x7FFF, 0x4000};
+    else nec_map_ = {0x20, 0x3F, 0x8000, 0xFFFF, 0x4000};
+  }
   region_ = region.value_or(cart_.region());
   power();
   return true;
@@ -23,6 +40,7 @@ void Snes::power() {
   apu_.power(region_);
   cpu_.power(region_);
   if (gsu_) gsu_->power();
+  if (nec_) nec_->power();
 }
 
 void Snes::reset() {
@@ -35,6 +53,10 @@ void Snes::reset() {
     gsu_->reset();
     gsu_->run_until(cpu_.clock());  // (its clock joins the CPU's)
     cpu_.set_cart_irq(false);
+  }
+  if (nec_) {
+    sync_nec();
+    nec_->reset();
   }
 }
 
@@ -57,6 +79,11 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
     }
   }
   if (gsu_) return gsu_read(addr, open_bus);
+  bool sr;
+  if (nec_ && nec_at(addr, sr)) {
+    sync_nec();
+    return sr ? nec_->read_sr() : nec_->read_dr();
+  }
   u8 v;
   return cart_.read(addr, v) ? v : open_bus;
 }
@@ -130,6 +157,12 @@ void Snes::write_a(u32 addr, u8 data) {
     gsu_write(addr, data);
     return;
   }
+  bool sr;
+  if (nec_ && nec_at(addr, sr)) {
+    sync_nec();
+    if (!sr) nec_->write_dr(data);
+    return;
+  }
   cart_.write(addr, data);
 }
 
@@ -173,6 +206,7 @@ void Snes::serialize(Archive& ar) {
   cpu_.serialize(ar);
   apu_.serialize(ar);
   if (gsu_) gsu_->serialize(ar);
+  if (nec_) nec_->serialize(ar);
 }
 
 }  // namespace emu::snes

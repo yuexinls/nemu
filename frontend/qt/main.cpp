@@ -62,6 +62,7 @@ int main(int argc, char** argv) {
   if (data_dir.isEmpty()) data_dir = QDir::current().filePath("nemu-data");  // (no home folder at all)
   data_dir = QDir::cleanPath(QDir(data_dir).absolutePath());
   install_log_file(data_dir);
+  QDir(data_dir).mkpath("firmware");  // (where the player puts chip firmware: dsp1b.rom...)
   qInfo("Nemu %s, data in %s", Achievements::kVersion, qPrintable(data_dir));
   Settings settings(QDir(data_dir).filePath("settings.ini"));
 

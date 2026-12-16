@@ -163,6 +163,10 @@ class Console {
   };
   virtual bool set_read_patches(const std::vector<ReadPatch>& patches) { return patches.empty(); }
 
+  // Where the player keeps firmware the console's games may need (the SNES's
+  // DSP chips: dsp1b.rom...). Before load(); cores that need none ignore it.
+  virtual void set_firmware_dir(const std::string& dir) { (void)dir; }
+
   virtual std::vector<OptionDesc> options() const { return {}; }
   virtual bool set_option(const std::string& id, int choice) {
     (void)id, (void)choice;

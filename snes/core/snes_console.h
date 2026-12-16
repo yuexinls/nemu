@@ -52,6 +52,7 @@ class SnesConsole final : public Console {
   // "region": Auto (the header's), NTSC or PAL; next load.
   std::vector<OptionDesc> options() const override;
   bool set_option(const std::string& id, int choice) override;
+  void set_firmware_dir(const std::string& dir) override { firmware_dir_ = dir; }
 
   Snes& snes() { return *snes_; }
 
@@ -62,6 +63,7 @@ class SnesConsole final : public Console {
   bool loaded_ = false;
   u32 rom_hash_ = 0;
   int region_choice_ = 0;  // 0 auto, 1 NTSC, 2 PAL
+  std::string firmware_dir_;
   StereoResampler resampler_;
 };
 

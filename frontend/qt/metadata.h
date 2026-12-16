@@ -65,6 +65,11 @@ class Metadata : public QObject {
   static QString thumbnailName(const QString& name);
   // A DAT's games: SHA-1 (lowercase, of the headerless data) -> name.
   static QHash<QString, QString> parseDat(const QByteArray& dat);
+  // For a game whose contents the database does not know (a bad or old dump,
+  // GoodTools names): the database name whose title matches the file's
+  // ("Star Fox (U) (V1.2) [!]" -> "Star Fox (USA)"), the file's region
+  // first, then the plainest. Empty if no title matches.
+  static QString guessName(const QStringList& names, const QString& file_base);
 
   // Look at the library now (it also happens by itself after each change).
   Q_INVOKABLE void refresh();
@@ -96,6 +101,7 @@ class Metadata : public QObject {
   QTimer debounce_;
   bool enabled_ = true;
   QHash<QString, QHash<QString, QString>> names_;  // system -> (sha1 -> name)
+  QHash<QString, QStringList> all_names_;          // system -> every name (for guessName)
   QSet<QString> db_loading_, db_failed_;
   std::deque<Job> queue_;
   QSet<QString> queued_;  // hashes waiting or being fetched
