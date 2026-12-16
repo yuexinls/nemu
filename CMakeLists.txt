@@ -239,6 +239,22 @@ else()
   message(STATUS "65816 SingleStepTests not found in ${NEMU_65816_TESTS_DIR}: skipping w65816_singlestep")
 endif()
 
+# ---- SNES: the SPC700 and the S-SMP ----
+# SingleStepTests' spc700 suite (81 MB; not in this repository):
+#   git clone --depth 1 https://github.com/SingleStepTests/spc700 snes/tests/data/spc700
+add_executable(spc700_test snes/tests/spc700_test.cpp)
+target_link_libraries(spc700_test PRIVATE snes_core)
+set(NEMU_SPC700_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/data/spc700/v1 CACHE PATH
+    "Folder with SingleStepTests' spc700 v1/*.json files")
+if(EXISTS ${NEMU_SPC700_TESTS_DIR}/00.json)
+  add_test(NAME spc700_singlestep COMMAND spc700_test ${NEMU_SPC700_TESTS_DIR})
+else()
+  message(STATUS "SPC700 SingleStepTests not found in ${NEMU_SPC700_TESTS_DIR}: skipping spc700_singlestep")
+endif()
+add_executable(snes_apu_test snes/tests/snes_apu_test.cpp)
+target_link_libraries(snes_apu_test PRIVATE snes_core)
+add_test(NAME snes_apu_test COMMAND snes_apu_test)
+
 # ---- SNES: the 5A22 system ----
 add_executable(snes_system_test snes/tests/snes_system_test.cpp)
 target_link_libraries(snes_system_test PRIVATE snes_core)
@@ -255,12 +271,24 @@ foreach(rom basic full)
     message(STATUS "cputest-${rom}.sfc not found in ${NEMU_SNES_ROMS}/cputest: skipping snes_cputest_${rom}")
   endif()
 endforeach()
-# PeterLemon's CPU tests (github.com/PeterLemon/SNES, CPUTest/CPU/*/CPU*.sfc), flat in peterlemon/
-file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc)
+# gilyon's spctest (built like cputest; needs spcasm): spctest/spctest.sfc
+if(EXISTS ${NEMU_SNES_ROMS}/spctest/spctest.sfc)
+  add_test(NAME snes_spctest COMMAND snes_text_runner ${NEMU_SNES_ROMS}/spctest/spctest.sfc
+           --pass Success --fail Failed --press-a "Press A" --frames 6000)
+else()
+  message(STATUS "spctest.sfc not found in ${NEMU_SNES_ROMS}/spctest: skipping snes_spctest")
+endif()
+# PeterLemon's tests (github.com/PeterLemon/SNES): CPUTest/CPU/*/CPU*.sfc and
+# CPUTest/SPC700/*/SPC700*.sfc, flat in peterlemon/ (the SPC700 ones take ~1800 frames)
+file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc ${NEMU_SNES_ROMS}/peterlemon/SPC700*.sfc)
 if(NEMU_PETERLEMON_ROMS)
   foreach(rom ${NEMU_PETERLEMON_ROMS})
     get_filename_component(name ${rom} NAME_WE)
-    add_test(NAME snes_peterlemon_${name} COMMAND snes_text_runner ${rom} --pass PASS --fail FAIL --frames 900 --run-all)
+    set(frames 900)
+    if(name MATCHES "^SPC700")
+      set(frames 2400)
+    endif()
+    add_test(NAME snes_peterlemon_${name} COMMAND snes_text_runner ${rom} --pass PASS --fail FAIL --frames ${frames} --run-all)
   endforeach()
 else()
   message(STATUS "PeterLemon CPU tests not found in ${NEMU_SNES_ROMS}/peterlemon: skipping snes_peterlemon_*")

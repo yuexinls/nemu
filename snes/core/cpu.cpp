@@ -158,6 +158,7 @@ void Cpu::line_events() {
 }
 
 void Cpu::end_of_line() {
+  snes_.line_end();  // (the APU catches up)
   h_ -= line_length();
   if (++v_ >= lines_per_frame()) {
     v_ = 0;

@@ -18,16 +18,16 @@ bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> r
 void Snes::power() {
   wram_.fill(0x55);  // (hardware: whatever the DRAM held; bsnes' choice)
   wram_addr_ = 0;
-  apu_in_ = {0, 0, 0, 0};
-  apu_out_ = {0xAA, 0xBB, 0, 0};  // the SPC700 boot ROM's "ready"
   ppu_.power();
+  apu_.power(region_);
   cpu_.power(region_);
 }
 
 void Snes::reset() {
   wram_addr_ = 0;
-  apu_out_ = {0xAA, 0xBB, 0, 0};
   ppu_.reset();
+  apu_.catch_up(cpu_.clock());
+  apu_.reset();
   cpu_.reset();
 }
 
@@ -76,7 +76,7 @@ void Snes::write_a(u32 addr, u8 data) {
 
 u8 Snes::read_b(u8 reg, u8 open_bus) {
   if (reg < 0x40) return ppu_.read(reg, open_bus);
-  if (reg < 0x80) return apu_out_[reg & 3];
+  if (reg < 0x80) return apu_.cpu_read(reg & 3, cpu_.clock());
   if (reg == 0x80) {  // WMDATA
     const u8 v = wram_[wram_addr_];
     wram_addr_ = (wram_addr_ + 1) & 0x1FFFF;
@@ -91,10 +91,7 @@ void Snes::write_b(u8 reg, u8 data) {
     return;
   }
   if (reg < 0x80) {
-    // (M15 stand-in for the APU: each port answers what the CPU wrote to it,
-    // which is all the boot ROM's upload loop checks.)
-    apu_in_[reg & 3] = data;
-    apu_out_[reg & 3] = data;
+    apu_.cpu_write(reg & 3, data, cpu_.clock());
     return;
   }
   switch (reg) {
@@ -113,10 +110,9 @@ void Snes::serialize(Archive& ar) {
   cart_.serialize(ar);
   ar.io(wram_);
   ar.io(wram_addr_);
-  ar.io(apu_in_);
-  ar.io(apu_out_);
   ppu_.serialize(ar);
   cpu_.serialize(ar);
+  apu_.serialize(ar);
 }
 
 }  // namespace emu::snes

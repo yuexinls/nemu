@@ -12,6 +12,7 @@
 
 #include "common/archive.h"
 #include "common/types.h"
+#include "snes/core/apu.h"
 #include "snes/core/cartridge.h"
 #include "snes/core/cpu.h"
 #include "snes/core/ppu.h"
@@ -20,9 +21,9 @@ namespace emu::snes {
 
 // The SNES: the 5A22 (CPU), the PPUs, 128 KiB of work RAM and the cartridge,
 // joined by the A bus (24-bit addresses) and the B bus ($2100-$21FF).
-// M15: no picture or sound yet; the APU is four ports that answer like its
-// boot ROM's upload loop (M16 replaces them with the SPC700). The Console
-// adapter for the frontend comes in M18.
+// The sound unit (Apu) runs on its own clock and is caught up to the CPU when
+// the CPU touches its ports and at the end of every line. No picture or
+// sound output yet (M17, M18); the Console adapter comes in M18.
 class Snes {
  public:
   Snes() : cpu_(*this, ppu_) { ppu_.attach(cpu_); }
@@ -43,7 +44,10 @@ class Snes {
     return bank == 0x7E || bank == 0x7F || (!(bank & 0x40) && (addr & 0xFFFF) < 0x2000);
   }
 
+  void line_end() { apu_.catch_up(cpu_.clock()); }  // (from the CPU's timing)
+
   Cpu& cpu() { return cpu_; }
+  Apu& apu() { return apu_; }
   Ppu& ppu() { return ppu_; }
   Cartridge& cartridge() { return cart_; }
   std::array<u8, 0x20000>& wram() { return wram_; }
@@ -55,10 +59,10 @@ class Snes {
   Cartridge cart_;
   Ppu ppu_;
   Cpu cpu_;
+  Apu apu_;
   Region region_ = Region::Ntsc;
   std::array<u8, 0x20000> wram_{};
   u32 wram_addr_ = 0;  // WMADD, 17 bits
-  std::array<u8, 4> apu_in_{}, apu_out_{};
 };
 
 }  // namespace emu::snes
