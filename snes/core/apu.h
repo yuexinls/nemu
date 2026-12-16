@@ -7,17 +7,21 @@
 #pragma once
 #include <array>
 #include <deque>
+#include <string>
+#include <vector>
 
 #include "common/archive.h"
 #include "common/types.h"
 #include "snes/core/cartridge.h"
+#include "snes/core/dsp.h"
 #include "snes/core/spc700.h"
 
 namespace emu::snes {
 
-// The sound unit's computer, the S-SMP: the SPC700, 64 KiB of RAM, the
-// 64-byte boot ROM, three timers, and the four ports to the main CPU. The
-// S-DSP (M17) is only its 128 registers for now.
+// The sound unit: the S-SMP (the SPC700, 64 KiB of RAM shared with the DSP,
+// the 64-byte boot ROM, three timers, the four ports to the main CPU) and
+// the S-DSP, which takes one of its 32 steps per sample every 24 crystal
+// clocks (each SPC700 cycle's time).
 //
 // Clocks: the APU has its own crystal (nominally 24.576 MHz; real units run
 // near 24.607 MHz, which is what this uses, as bsnes does); an SPC700 cycle is
@@ -35,7 +39,7 @@ class Apu final : public Spc700::Bus {
  public:
   static constexpr double kClockHz = 24606720.0;  // 32040 Hz x 768
 
-  Apu() : core_(*this) {}
+  Apu() : core_(*this), dsp_(ram_) {}
 
   void power(Region region);
   void reset();
@@ -53,7 +57,10 @@ class Apu final : public Spc700::Bus {
   Spc700& core() { return core_; }
   std::array<u8, 0x10000>& ram() { return ram_; }
   u64 clock() const { return clock_; }  // APU crystal clocks since power-on
-  const std::array<u8, 128>& dsp_regs() const { return dsp_; }
+  Dsp& dsp() { return dsp_; }
+  const std::array<u8, 128>& dsp_regs() const { return dsp_.regs(); }
+  // Loads a .spc file (a snapshot of the APU); false, with `error`, if it is not one.
+  bool load_spc(const std::vector<u8>& file, std::string& error);
 
   void serialize(Archive& ar);
 
@@ -85,8 +92,9 @@ class Apu final : public Spc700::Bus {
 
   Spc700 core_;
   std::array<u8, 0x10000> ram_{};
-  std::array<u8, 128> dsp_{};
+  Dsp dsp_;
   u8 dsp_addr_ = 0;
+  int dsp_clocks_ = 0;  // crystal clocks toward the DSP's next step
 
   // Time: APU ticks and the CPU's position on the same scale.
   u64 clock_ = 0;   // crystal clocks

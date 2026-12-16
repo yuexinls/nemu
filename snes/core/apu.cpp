@@ -6,6 +6,7 @@
 
 #include "snes/core/apu.h"
 
+#include <cstring>
 #include <numeric>
 
 namespace emu::snes {
@@ -41,7 +42,8 @@ void Apu::power(Region region) {
   ticks_per_master_ = kApuHz * master_den / g;
   ticks_per_apu_ = master_num / g;
   ram_.fill(0);
-  dsp_.fill(0);
+  dsp_.power();
+  dsp_clocks_ = 0;
   clock_ = ticks_ = 0;
   cpu_base_clock_ = cpu_base_ticks_ = 0;
   reset();
@@ -53,7 +55,7 @@ void Apu::reset() {
   aux_[0] = aux_[1] = 0;
   for (Timer& t : timers_) t = Timer{};
   dsp_addr_ = 0;
-  dsp_[0x6C] = 0xE0;  // FLG: soft reset, mute, echo off
+  dsp_.reset();
   in_.fill(0);
   out_.fill(0);
   for (auto& q : in_pending_) q.clear();
@@ -72,6 +74,7 @@ int Apu::cycle_clocks(u16 addr) const {
 void Apu::tick(int wait) {
   clock_ += u64(kCycleClocks[wait]);
   ticks_ += u64(kCycleClocks[wait]) * ticks_per_apu_;
+  for (dsp_clocks_ += kCycleClocks[wait]; dsp_clocks_ >= 24; dsp_clocks_ -= 24) dsp_.step();
   for (int i = 0; i < 3; ++i) timer_step(timers_[i], kTimerPeriods[i], kTimerTicks[wait]);
 }
 
@@ -116,7 +119,7 @@ void Apu::idle() { tick((test_ >> 6) & 3); }
 u8 Apu::io_read(u16 addr) {
   switch (addr & 0x0F) {
     case 0x2: return dsp_addr_;
-    case 0x3: return dsp_[dsp_addr_ & 0x7F];  // (M17: the DSP's own read side effects)
+    case 0x3: return dsp_.read(dsp_addr_);
     case 0x4: case 0x5: case 0x6: case 0x7: {
       const int port = addr & 3;
       apply_in(port, ticks_);
@@ -158,7 +161,7 @@ void Apu::io_write(u16 addr, u8 value) {
       break;
     case 0x2: dsp_addr_ = value; break;
     case 0x3:
-      if (dsp_addr_ < 0x80) dsp_[dsp_addr_] = value;
+      if (dsp_addr_ < 0x80) dsp_.write(dsp_addr_, value);  // ($80-$FF: read-only mirrors)
       break;
     case 0x4: case 0x5: case 0x6: case 0x7: out_pending_[addr & 3].push_back({ticks_, value}); break;
     case 0x8: aux_[0] = value; break;
@@ -221,11 +224,52 @@ void Apu::rebase() {
     for (Timed& t : q) t.ticks -= k;
 }
 
+// .spc: a 256-byte header (registers at $25), 64 KiB of RAM, 128 DSP
+// registers, then the 64 bytes of RAM under the boot ROM.
+bool Apu::load_spc(const std::vector<u8>& file, std::string& error) {
+  static constexpr char kSignature[] = "SNES-SPC700 Sound File Data";
+  if (file.size() < 0x10180 || std::memcmp(file.data(), kSignature, sizeof kSignature - 1) != 0) {
+    error = "Not an SPC file";
+    return false;
+  }
+  power(Region::Ntsc);
+  std::memcpy(ram_.data(), file.data() + 0x100, 0x10000);
+  if (file.size() >= 0x10200) std::memcpy(ram_.data() + 0xFFC0, file.data() + 0x101C0, 0x40);
+  dsp_.load_regs(file.data() + 0x10100);
+  Spc700::Registers& r = core_.regs();
+  r.pc = u16(file[0x25] | file[0x26] << 8);
+  r.a = file[0x27];
+  r.x = file[0x28];
+  r.y = file[0x29];
+  r.psw = file[0x2A];
+  r.sp = file[0x2B];
+  // The I/O registers, from their place in RAM.
+  test_ = 0x0A;
+  const u8 control = ram_[0xF1];
+  ipl_enabled_ = control & 0x80;
+  for (int i = 0; i < 3; ++i) {
+    timers_[i].enable = control >> i & 1;
+    timers_[i].target = ram_[0xFA + i];
+    timers_[i].stage3 = ram_[0xFD + i] & 15;
+  }
+  dsp_addr_ = ram_[0xF2];
+  for (int i = 0; i < 4; ++i) in_[i] = ram_[0xF4 + i];  // (what the music driver last heard from the CPU)
+  aux_[0] = ram_[0xF8];
+  aux_[1] = ram_[0xF9];
+  // An enabled echo buffer holds whatever was there: clear it, as players do.
+  if (!(dsp_.read(0x6C) & 0x20)) {
+    const int start = dsp_.read(0x6D) * 0x100, size = (dsp_.read(0x7D) & 0x0F) * 0x800;
+    for (int i = 0; i < size; ++i) ram_[(start + i) & 0xFFFF] = 0;
+  }
+  return true;
+}
+
 void Apu::serialize(Archive& ar) {
   core_.serialize(ar);
   ar.io(ram_);
-  ar.io(dsp_);
+  dsp_.serialize(ar);
   ar.io(dsp_addr_);
+  ar.io(dsp_clocks_);
   ar.io(clock_);
   ar.io(ticks_);
   ar.io(ticks_per_apu_);

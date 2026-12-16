@@ -254,6 +254,12 @@ endif()
 add_executable(snes_apu_test snes/tests/snes_apu_test.cpp)
 target_link_libraries(snes_apu_test PRIVATE snes_core)
 add_test(NAME snes_apu_test COMMAND snes_apu_test)
+add_executable(snes_dsp_test snes/tests/snes_dsp_test.cpp)
+target_link_libraries(snes_dsp_test PRIVATE snes_core)
+add_test(NAME snes_dsp_test COMMAND snes_dsp_test)
+# Not a test: plays an .spc file or a ROM's sound into a WAV file.
+add_executable(snes_spc_play snes/tests/snes_spc_play.cpp)
+target_link_libraries(snes_spc_play PRIVATE snes_core)
 
 # ---- SNES: the 5A22 system ----
 add_executable(snes_system_test snes/tests/snes_system_test.cpp)
@@ -278,6 +284,23 @@ if(EXISTS ${NEMU_SNES_ROMS}/spctest/spctest.sfc)
 else()
   message(STATUS "spctest.sfc not found in ${NEMU_SNES_ROMS}/spctest: skipping snes_spctest")
 endif()
+# blargg's SNES APU tests: blargg/spc_smp.sfc, spc_timer.sfc, spc_mem_access_times.sfc,
+# spc_dsp6.sfc. They print "PASSED TESTS" when done, "Failed nn" on a failure.
+foreach(rom spc_smp spc_timer spc_mem_access_times spc_dsp6)
+  if(EXISTS ${NEMU_SNES_ROMS}/blargg/${rom}.sfc)
+    set(frames 2000)
+    if(rom STREQUAL "spc_smp")
+      set(frames 6000)
+    elseif(rom STREQUAL "spc_dsp6")
+      set(frames 15000)
+    endif()
+    add_test(NAME snes_blargg_${rom} COMMAND snes_text_runner ${NEMU_SNES_ROMS}/blargg/${rom}.sfc
+             --pass "PASSED TESTS" --fail "Failed" --frames ${frames})
+    set_tests_properties(snes_blargg_${rom} PROPERTIES TIMEOUT 600)
+  else()
+    message(STATUS "${rom}.sfc not found in ${NEMU_SNES_ROMS}/blargg: skipping snes_blargg_${rom}")
+  endif()
+endforeach()
 # PeterLemon's tests (github.com/PeterLemon/SNES): CPUTest/CPU/*/CPU*.sfc and
 # CPUTest/SPC700/*/SPC700*.sfc, flat in peterlemon/ (the SPC700 ones take ~1800 frames)
 file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc ${NEMU_SNES_ROMS}/peterlemon/SPC700*.sfc)

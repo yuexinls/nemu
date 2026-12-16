@@ -32,8 +32,10 @@ void Snes::reset() {
 }
 
 void Snes::run_frame() {
+  apu_.dsp().output().clear();  // (afterwards: this frame's samples)
   const u64 frame = cpu_.frames();
   while (cpu_.frames() == frame) cpu_.core().step();
+  apu_.catch_up(cpu_.clock());
 }
 
 u8 Snes::read_a(u32 addr, u8 open_bus) {

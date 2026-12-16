@@ -36,7 +36,12 @@ SNES test ROMs (not included) go in `snes/tests/roms/`: gilyon's
 `cputest-basic.sfc` and `cputest-full.sfc` in `cputest/` and `spctest.sfc` in
 `spctest/` (from the releases of github.com/gilyon/snes-tests), and
 PeterLemon's `CPU*.sfc` and `SPC700*.sfc` files, flat, in `peterlemon/` (from
-CPUTest/CPU and CPUTest/SPC700 in github.com/PeterLemon/SNES).
+CPUTest/CPU and CPUTest/SPC700 in github.com/PeterLemon/SNES). blargg's SNES APU tests (`spc_smp.sfc`, `spc_timer.sfc`,
+`spc_mem_access_times.sfc`, `spc_dsp6.sfc`) go in `blargg/`.
+
+To hear the SNES sound side before there is a picture: `snes_spc_play
+music.spc [seconds] [out.wav]` (an .spc file, or a ROM, which runs the whole
+console) writes a 32040 Hz stereo WAV.
 
 ## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
 ```

@@ -22,8 +22,8 @@ namespace emu::snes {
 // The SNES: the 5A22 (CPU), the PPUs, 128 KiB of work RAM and the cartridge,
 // joined by the A bus (24-bit addresses) and the B bus ($2100-$21FF).
 // The sound unit (Apu) runs on its own clock and is caught up to the CPU when
-// the CPU touches its ports and at the end of every line. No picture or
-// sound output yet (M17, M18); the Console adapter comes in M18.
+// the CPU touches its ports and at the end of every line; audio() is each
+// frame's sound. No picture yet (M18, with the Console adapter).
 class Snes {
  public:
   Snes() : cpu_(*this, ppu_) { ppu_.attach(cpu_); }
@@ -33,6 +33,9 @@ class Snes {
   void power();
   void reset();
   void run_frame();  // until the next frame starts (V wraps to 0)
+  // The sound of the last run_frame(): left/right pairs at sample_rate() (32040 Hz).
+  const std::vector<s16>& audio() { return apu_.dsp().output(); }
+  static double sample_rate() { return Apu::kClockHz / 768; }
 
   // The A bus (what a 24-bit address reaches) and the B bus ($21rr).
   u8 read_a(u32 addr, u8 open_bus);

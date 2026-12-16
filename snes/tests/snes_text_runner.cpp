@@ -9,9 +9,12 @@
 // (ASCII tiles, as gilyon's cputest does) can be read straight from VRAM.
 //
 //   snes_text_runner rom.sfc --pass "Success" [--fail "Failed"] [--frames N]
-//                    [--press-a "Press A"] [--bg N] [--print] [--run-all]
+//                    [--press-a "Press A"] [--bg N] [--print] [--run-all] [--transcript]
 // --run-all: always run the N frames, then judge the last screen (for ROMs
 // that go through many screens and stop on the first failure).
+// --transcript: print every line that was ever on screen, in order (for
+// consoles that scroll results away).
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -30,8 +33,12 @@ namespace {
 std::string screen_text(Snes& snes, int bg) {
   const u8 sc = snes.ppu().reg(u8(0x07 + bg));
   const u16 base = u16((sc & 0xFC) << 8);
+  // In screen order: the first row shown is where the vertical scroll points
+  // (consoles that print and scroll wrap around the 32-row tilemap).
+  const int top = ((snes.ppu().bg_vofs(bg) + 1) >> 3) & 31;
   std::string out;
-  for (int row = 0; row < 32; ++row) {
+  for (int i = 0; i < 32; ++i) {
+    const int row = (top + i) & 31;
     std::string line;
     for (int col = 0; col < 32; ++col) {
       const u16 entry = snes.ppu().vram()[(base + row * 32 + col) & 0x7FFF];
@@ -56,7 +63,8 @@ int main(int argc, char** argv) {
   }
   std::string pass, fail, press;
   int frames = 600, bg = 0;
-  bool print = false, run_all = false;
+  bool print = false, run_all = false, transcript = false;
+  std::vector<std::string> seen;
   for (int i = 2; i < argc; ++i) {
     const std::string arg = argv[i];
     auto next = [&] { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -67,6 +75,7 @@ int main(int argc, char** argv) {
     else if (arg == "--bg") bg = std::stoi(next());
     else if (arg == "--print") print = true;
     else if (arg == "--run-all") run_all = true;
+    else if (arg == "--transcript") transcript = true;
   }
   std::ifstream in(argv[1], std::ios::binary);
   if (!in) {
@@ -88,7 +97,19 @@ int main(int argc, char** argv) {
     if (f % 4 != 3 && f != frames - 1) continue;
     if (run_all && f != frames - 1) continue;
     text = screen_text(snes, bg);
+    if (transcript) {
+      size_t start = 0;
+      while (start < text.size()) {
+        const size_t end = text.find('\n', start);
+        const std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty() && std::find(seen.begin(), seen.end(), line) == seen.end()) seen.push_back(line);
+        if (end == std::string::npos) break;
+        start = end + 1;
+      }
+    }
     if (!fail.empty() && text.find(fail) != std::string::npos) {
+      if (transcript)
+        for (const std::string& line : seen) std::printf("  %s\n", line.c_str());
       std::printf("%s: FAILED after %d frames:\n%s\n", argv[1], f + 1, text.c_str());
       return 1;
     }
@@ -105,6 +126,10 @@ int main(int argc, char** argv) {
       hold = 3;
       ++presses;
     }
+  }
+  if (transcript) {
+    std::printf("transcript:\n");
+    for (const std::string& line : seen) std::printf("  %s\n", line.c_str());
   }
   std::printf("%s: no result after %d frames; the screen:\n%s\n", argv[1], frames, text.c_str());
   return 1;
