@@ -140,6 +140,9 @@ class Session {
   // Called after every emulated frame (on the emulation thread in threaded
   // mode): achievements are checked there. Set it before the first load.
   std::function<void(Console&)> each_frame;
+  // Diagnostics (to a log, not the player): a step of the emulation that took
+  // far longer than a frame, with where the time went.
+  std::function<void(const std::string&)> on_log;
 
   std::string state_path(int slot) const;
   std::string save_path(const std::string& ext) const;
@@ -169,6 +172,10 @@ class Session {
   std::string data_path(const char* kind, const std::string& name) const;
   void import_beside_game();
   static std::string file_name(const std::string& path);
+
+  class FileWriter;  // battery saves are written on a thread of their own (session.cpp)
+  std::unique_ptr<FileWriter> writer_;
+  void report_write_failures();
 
   AudioOutput& audio_;
   const CoreRegistry* registry_ = nullptr;

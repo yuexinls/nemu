@@ -23,6 +23,7 @@
 #include "frontend/qt/backend.h"
 #include "frontend/qt/game_list_model.h"
 #include "frontend/qt/library.h"
+#include "frontend/qt/log_file.h"
 #include "frontend/qt/metadata.h"
 #include "frontend/qt/screenshots.h"
 #include "frontend/qt/settings.h"
@@ -60,6 +61,8 @@ int main(int argc, char** argv) {
   if (data_dir.isEmpty()) data_dir = QString::fromStdString(default_data_dir());
   if (data_dir.isEmpty()) data_dir = QDir::current().filePath("nemu-data");  // (no home folder at all)
   data_dir = QDir::cleanPath(QDir(data_dir).absolutePath());
+  install_log_file(data_dir);
+  qInfo("Nemu %s, data in %s", Achievements::kVersion, qPrintable(data_dir));
   Settings settings(QDir(data_dir).filePath("settings.ini"));
 
   Backend::Options options;

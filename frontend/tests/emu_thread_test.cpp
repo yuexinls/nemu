@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -197,6 +198,19 @@ int main(int, char**) {
     CHECK(wait_until([&] { return t.steps() >= 3; }, 1000));
     t.stop();
     CHECK_EQ(frames.load(), static_cast<int>(t.steps()) * 4);
+  }
+  {  // a step far longer than a frame is reported, with where the time went
+    TestConsole c;
+    load(c);
+    EmulationThread t(c);
+    std::vector<std::string> reports;
+    t.set_slow_step([&](const std::string& m) { reports.push_back(m); });
+    t.step();
+    CHECK(reports.empty());
+    t.set_each_frame([](Console&) { std::this_thread::sleep_for(std::chrono::milliseconds(EmulationThread::kSlowStepMs + 20)); });
+    t.step();
+    CHECK_EQ(reports.size(), 1u);
+    CHECK(!reports.empty() && reports[0].find("per-frame hooks (achievements) 1") != std::string::npos);
   }
   return test_exit_code("emu_thread_test");
 }

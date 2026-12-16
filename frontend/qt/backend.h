@@ -5,8 +5,8 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
-#include <QObject>
 #include <QElapsedTimer>
+#include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSize>
@@ -254,6 +254,8 @@ class Backend : public QObject {
   double swap_interval_ = 0;  // seconds, smoothed
   int swap_samples_ = 0;
   double carry_ = 0;
+  QTimer stall_timer_;
+  QElapsedTimer stall_clock_;
 };
 
 }  // namespace emu::frontend

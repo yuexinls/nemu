@@ -84,7 +84,12 @@ int main(int argc, char** argv) {
     CHECK(out[0] == (Cheat{Cheat::Kind::RamWrite, 0x7E0DBF, 0x09, -1}));
     CHECK(out[1] == (Cheat{Cheat::Kind::ReadPatch, 0x80A123, 0xEA, -1}));  // ROM: a read patch
     CHECK(out[2] == (Cheat{Cheat::Kind::RamWrite, 0x7F0000, 0x42, -1}));
-    CHECK(!parse_cheat("snes", "DD62-6DAD", wram, out, err) && err.find("Pro Action Replay") != std::string::npos);
+    // Game Genie: the address's bit groups shuffled (Mesen2 and bsnes describe the same order).
+    CHECK(parse_cheat("snes", "C2B5-3D0F dd62-6dad", wram, out, err));
+    CHECK(out.size() == 2);
+    CHECK(out[0] == (Cheat{Cheat::Kind::ReadPatch, 0x809771, 0xAD, -1}));
+    CHECK(out[1] == (Cheat{Cheat::Kind::ReadPatch, 0x0082D3, 0x00, -1}));
+    CHECK(!parse_cheat("snes", "DG62-6DAD", wram, out, err) && err.find("Game Genie") != std::string::npos);
     CHECK(!parse_cheat("nes", "7E0DBF09", ram, out, err));  // (PAR is the SNES's)
   }
 

@@ -88,6 +88,7 @@ class Achievements : public QObject {
   void doFrame(Console& console);
 
   // [{id, title, description, points, unlocked, badge, progress}], unlocked first.
+  void logAchievements() const;  // (to nemu.log: each achievement and its state)
   Q_INVOKABLE QVariantList achievementList() const;
 
  signals:

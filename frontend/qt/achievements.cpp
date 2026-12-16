@@ -123,7 +123,7 @@ struct AchievementsGlue {
         Qt::QueuedConnection);
   }
 
-  static void RC_CCONV logMessage(const char* message, const rc_client_t*) { qWarning("rcheevos: %s", message); }
+  static void RC_CCONV logMessage(const char* message, const rc_client_t*) { qInfo("rcheevos: %s", message); }
 };
 
 Achievements::Achievements(QObject* parent) : QObject(parent) {
@@ -132,7 +132,7 @@ Achievements::Achievements(QObject* parent) : QObject(parent) {
   rc_client_set_event_handler(client_, &AchievementsGlue::eventHandler);
   rc_client_set_hardcore_enabled(client_, 0);
   rc_client_set_allow_background_memory_reads(client_, 0);  // memory only from doFrame (the emulation thread)
-  rc_client_enable_logging(client_, RC_CLIENT_LOG_LEVEL_WARN, &AchievementsGlue::logMessage);
+  rc_client_enable_logging(client_, RC_CLIENT_LOG_LEVEL_INFO, &AchievementsGlue::logMessage);  // (to nemu.log)
 }
 
 Achievements::~Achievements() {
@@ -288,6 +288,7 @@ void Achievements::startGame(const QString& system_id, const QString& path, bool
           return;
         }
         a->updateProgress();
+        a->logAchievements();
         const rc_client_game_t* game = rc_client_get_game_info(client);
         a->setGame(a->total_ > 0, a->total_ > 0 ? QString() : QStringLiteral("This game has no achievements yet"));
         if (a->total_ > 0)
@@ -318,6 +319,7 @@ void Achievements::doFrame(Console& console) {
   if (!frames_on_) return;
   if (regions_dirty_.exchange(false)) {
     regions_.clear();
+    QString map;
     for (const MemoryRegion& r : console.memory_regions()) {
       if (!r.data) continue;
       // RetroAchievements' own address map: the console's for the NES; for the
@@ -329,6 +331,8 @@ void Achievements::doFrame(Console& console) {
         regions_.push_back({r.address, static_cast<u32>(r.size), r.data});
       }
     }
+    for (const Region& r : regions_) map += QString(" $%1-$%2").arg(r.address, 6, 16, QChar('0')).arg(r.address + r.size - 1, 6, 16, QChar('0'));
+    qInfo("achievements: memory for RetroAchievements:%s", qPrintable(map));
   }
   rc_client_do_frame(client_);
 }
@@ -340,6 +344,24 @@ void Achievements::updateProgress() {
   total_ = static_cast<int>(summary.num_core_achievements);
   emit progressChanged();
   emit userChanged();  // (the score moved)
+}
+
+// Every achievement of the game and its state, to nemu.log: when one does not
+// unlock, this says whether it was already unlocked, active, or disabled.
+void Achievements::logAchievements() const {
+  rc_client_achievement_list_t* list =
+      rc_client_create_achievement_list(client_, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+  if (!list) return;
+  for (uint32_t b = 0; b < list->num_buckets; ++b)
+    for (uint32_t i = 0; i < list->buckets[b].num_achievements; ++i) {
+      const rc_client_achievement_t* ach = list->buckets[b].achievements[i];
+      const char* state = ach->state == RC_CLIENT_ACHIEVEMENT_STATE_DISABLED  ? "DISABLED (unsupported)"
+                          : ach->state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED ? "unlocked"
+                          : ach->state == RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE   ? "active"
+                                                                               : "inactive";
+      qInfo("achievement %u \"%s\" (%s): %s", ach->id, ach->title, ach->description, state);
+    }
+  rc_client_destroy_achievement_list(list);
 }
 
 QVariantList Achievements::achievementList() const {
@@ -357,6 +379,7 @@ QVariantList Achievements::achievementList() const {
                          {"description", QString::fromUtf8(ach->description)},
                          {"points", ach->points},
                          {"unlocked", unlocked},
+                         {"disabled", ach->state == RC_CLIENT_ACHIEVEMENT_STATE_DISABLED},
                          {"unlockTime", static_cast<qint64>(ach->unlock_time)},
                          {"badge", badge ? QString::fromUtf8(badge) : QString()},
                          {"badgeUnlocked", ach->badge_url ? QString::fromUtf8(ach->badge_url) : QString()},

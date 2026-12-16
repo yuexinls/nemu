@@ -77,6 +77,7 @@ Dialog {
                     Label { Layout.fillWidth: true; text: modelData.title; font.bold: true; elide: Text.ElideRight }
                     Label { Layout.fillWidth: true; text: modelData.description; wrapMode: Text.WordWrap; opacity: 0.75 }
                     Label { visible: modelData.progress !== ""; text: modelData.progress; opacity: 0.6; font.pixelSize: 11 }
+                    Label { visible: modelData.disabled === true; text: qsTr("Cannot unlock in Nemu yet (unsupported)"); color: "#c0392b"; font.pixelSize: 11 }
                 }
                 Label {
                     text: (modelData.unlocked ? "✓  " : "") + qsTr("%1 pts").arg(modelData.points)

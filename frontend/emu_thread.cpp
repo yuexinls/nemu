@@ -42,15 +42,30 @@ void EmulationThread::step() {
       std::lock_guard<std::mutex> lock(input_mutex_);
       for (int p = 0; p < ports_ && p < kPorts; ++p) console_.set_input(p, input_[static_cast<size_t>(p)]);
     }
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    Clock::duration emulate{}, hooks{};
     const int n = frames_per_step_;
     for (int i = 0; i < n; ++i) {
+      const auto a = Clock::now();
       console_.run_frame();
+      const auto b = Clock::now();
       if (each_frame_) each_frame_(console_);
+      emulate += b - a;
+      hooks += Clock::now() - b;
     }
+    const auto t1 = Clock::now();
     if (after_step_) after_step_(console_, n);
+    const auto t2 = Clock::now();
     ++steps_;
     publish();
     if (frame_ready_) frame_ready_();
+    const auto t3 = Clock::now();
+    auto ms = [](Clock::duration d) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(d).count()); };
+    if (slow_step_ && ms(t3 - t0) >= kSlowStepMs)
+      slow_step_("slow step (" + std::to_string(ms(t3 - t0)) + " ms): emulation " + std::to_string(ms(emulate)) +
+                 " ms, per-frame hooks (achievements) " + std::to_string(ms(hooks)) + " ms, cheats/audio " +
+                 std::to_string(ms(t2 - t1)) + " ms, picture hand-off " + std::to_string(ms(t3 - t2)) + " ms");
   }
 }
 

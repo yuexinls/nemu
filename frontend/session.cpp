@@ -7,11 +7,13 @@
 #include "frontend/session.h"
 
 #include <algorithm>
+#include <condition_variable>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <thread>
 
 #include "common/patch.h"
 #include "common/state_file.h"
@@ -59,13 +61,76 @@ u64 period_ns(double frame_rate) {
 
 }  // namespace
 
+// Battery saves go to disk on a thread of their own: a write can stall for a
+// while on a player's machine (antivirus scanning the new file, a synced
+// folder), which on the emulation thread freezes the game. The newest data
+// for a file replaces an older one still waiting.
+class Session::FileWriter {
+ public:
+  FileWriter() : thread_([this] { run(); }) {}
+  ~FileWriter() {  // (writes what is still waiting first)
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+    }
+    cv_.notify_all();
+    thread_.join();
+  }
+  void write(const std::string& path, std::vector<u8> data) {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      auto it = std::find_if(queue_.begin(), queue_.end(), [&](const auto& j) { return j.first == path; });
+      if (it != queue_.end()) it->second = std::move(data);
+      else queue_.emplace_back(path, std::move(data));
+    }
+    cv_.notify_all();
+  }
+  void wait() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    idle_.wait(lock, [&] { return queue_.empty() && !busy_; });
+  }
+  std::vector<std::string> take_failures() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::exchange(failures_, {});
+  }
+
+ private:
+  void run() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+      cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+      if (queue_.empty()) return;  // (stopping, and nothing left)
+      auto job = std::move(queue_.front());
+      queue_.erase(queue_.begin());
+      busy_ = true;
+      lock.unlock();
+      const bool ok = write_file_safely(job.first, job.second);
+      lock.lock();
+      busy_ = false;
+      if (!ok) failures_.push_back(job.first);
+      idle_.notify_all();
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable cv_, idle_;
+  std::vector<std::pair<std::string, std::vector<u8>>> queue_;
+  std::vector<std::string> failures_;
+  bool busy_ = false, stop_ = false;
+  std::thread thread_;  // (last: starts once the rest exists)
+};
+
+void Session::report_write_failures() {
+  for (const std::string& path : writer_->take_failures()) message("Could not write " + file_name(path));
+}
+
 Session::Session(AudioOutput& audio, const CoreRegistry& registry, Options options)
-    : audio_(audio), registry_(&registry), options_(std::move(options)) {
+    : writer_(std::make_unique<FileWriter>()), audio_(audio), registry_(&registry), options_(std::move(options)) {
   muted_ = options_.mute;
 }
 
 Session::Session(AudioOutput& audio, Console& console, Options options)
-    : audio_(audio), console_(&console), options_(std::move(options)) {
+    : writer_(std::make_unique<FileWriter>()), audio_(audio), console_(&console), options_(std::move(options)) {
   muted_ = options_.mute;
   apply_core_options(console);
   open_audio_for(console);
@@ -77,6 +142,7 @@ Session::~Session() {
     thread_.reset();
   }  // stops the worker before the saves are written from here
   do_flush_saves();
+  writer_->wait();
 }
 
 std::string Session::game_name() const { return utf8_string(utf8_path(game_path_).stem()); }
@@ -108,6 +174,9 @@ void Session::start_thread() {
   });
   t->set_each_frame([this](Console& c) {
     if (each_frame) each_frame(c);
+  });
+  t->set_slow_step([this](const std::string& m) {
+    if (on_log) on_log(m);
   });
   t->set_frame_ready([this] {
     if (on_frame) on_frame();
@@ -157,6 +226,7 @@ bool Session::load(const std::string& path) {
     }
   } restart{*this, was_threaded || options_.threaded};
   do_flush_saves();  // the current game's, before it is replaced
+  writer_->wait();   // (on disk before anything reads them again)
   std::vector<u8> data;
   if (!read_file(path, data)) {
     error("Cannot open '" + path + "'.");
@@ -272,6 +342,8 @@ void Session::close() {
     thread_.reset();
   }
   do_flush_saves();
+  writer_->wait();
+  report_write_failures();
   game_path_.clear();
   saves_.clear();
   ram_cheats_.clear();
@@ -300,8 +372,12 @@ void Session::read_saves() {
   }
 }
 
-void Session::flush_saves() {
-  on_core([this](Console&) { do_flush_saves(); });
+void Session::flush_saves() {  // (written when this returns)
+  on_core([this](Console&) {
+    do_flush_saves();
+    writer_->wait();
+    report_write_failures();
+  });
 }
 
 void Session::do_flush_saves() {
@@ -311,10 +387,10 @@ void Session::do_flush_saves() {
     if (it == saves_.end()) continue;
     if (it->on_disk.size() == r.size && std::equal(it->on_disk.begin(), it->on_disk.end(), r.data)) continue;
     std::vector<u8> now(r.data, r.data + r.size);
-    const std::string path = save_path(r.file_ext);
-    if (!write_file_safely(path, now)) message("Could not write " + file_name(path));
+    writer_->write(save_path(r.file_ext), now);  // (on the writer's thread)
     it->on_disk = std::move(now);  // also after a failure: retry at the next change, do not nag every second
   }
+  report_write_failures();  // (those found since the last time)
 }
 
 std::string Session::data_path(const char* kind, const std::string& name) const {
@@ -413,6 +489,7 @@ void Session::run_step() {
   if (frames_since_check_ >= kSaveRamCheckFrames) {
     frames_since_check_ = 0;
     do_flush_saves();
+    writer_->wait();  // (unthreaded runs are tests and tools: on disk when the step returns)
   }
 }
 
@@ -423,7 +500,7 @@ void Session::upkeep() {
   const u64 s = thread_->steps();
   if (s - steps_at_flush_ >= static_cast<u64>(kSaveRamCheckFrames)) {
     steps_at_flush_ = s;
-    flush_saves();
+    on_core([this](Console&) { do_flush_saves(); });  // (queued for the writer: no waiting)
   }
 }
 

@@ -50,6 +50,16 @@ Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options optio
   // frames): always hop to the GUI thread.
   session_.on_message = [this](const std::string& m) { post(&Backend::message, m); };
   session_.on_error = [this](const std::string& m) { post(&Backend::error, m); };
+  session_.on_log = [](const std::string& m) { qInfo("%s", m.c_str()); };
+  // The interface thread's own stalls (it draws the picture): a timer that
+  // fires late says how long the thread was busy elsewhere.
+  stall_clock_.start();
+  stall_timer_.setInterval(50);
+  connect(&stall_timer_, &QTimer::timeout, this, [this] {
+    const qint64 gap = stall_clock_.restart();
+    if (gap >= 300 && session_.has_game()) qInfo("interface thread blocked for about %lld ms", static_cast<long long>(gap - 50));
+  });
+  stall_timer_.start();
   // A new frame (emulation thread): fetch it now, not at the next poll.
   session_.on_frame = [this] { QMetaObject::invokeMethod(this, &Backend::pullFrame, Qt::QueuedConnection); };
 

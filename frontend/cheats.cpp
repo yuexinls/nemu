@@ -7,6 +7,7 @@
 #include "frontend/cheats.h"
 
 #include <cctype>
+#include <cstring>
 
 namespace emu::frontend {
 
@@ -35,6 +36,28 @@ bool hex(const std::string& s, u32 max, u32& out) {
 }
 
 }  // namespace
+
+// SNES Game Genie: "XXXX-XXXX", hex digits standing for others
+// (DF4709156BC8A23E -> 0-F); the first two make the value, the other six an
+// address whose bit groups are shuffled (Mesen2's decoder and bsnes' agree).
+bool decode_snes_game_genie(const std::string& code, Cheat& out) {
+  if (code.size() != 9 || code[4] != '-') return false;
+  static const char kDigits[] = "DF4709156BC8A23E";
+  u32 raw = 0;
+  for (size_t i = 0; i < code.size(); ++i) {
+    if (i == 4) continue;
+    const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(code[i])));
+    const char* at = std::strchr(kDigits, c);
+    if (!c || !at) return false;
+    raw = raw << 4 | static_cast<u32>(at - kDigits);
+  }
+  out.kind = Cheat::Kind::ReadPatch;
+  out.value = static_cast<u8>(raw >> 24);
+  out.address = ((raw & 0x3C00) << 10) | ((raw & 0x3C) << 14) | ((raw & 0xF00000) >> 8) | ((raw & 0x03) << 10) |
+                ((raw & 0xC000) >> 6) | ((raw & 0xF0000) >> 12) | ((raw & 0x3C0) >> 6);
+  out.compare = -1;
+  return true;
+}
 
 bool decode_game_genie(const std::string& code, Cheat& out) {
   if (code.size() != 6 && code.size() != 8) return false;
@@ -80,6 +103,10 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
         out.push_back(c);
         continue;
       }
+      if (system_id == "snes" && decode_snes_game_genie(p, c)) {
+        out.push_back(c);
+        continue;
+      }
       u32 par = 0;
       if (system_id == "snes" && p.size() == 8 && hex(p, 0xFFFFFFFFu, par)) {  // Pro Action Replay: AAAAAAVV
         c.address = par >> 8;
@@ -92,7 +119,7 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
       }
       error = "'" + p + "' is not a code Nemu knows" +
               (system_id == "nes"    ? " (Game Genie: 6 or 8 letters)"
-               : system_id == "snes" ? " (Pro Action Replay: 8 hex digits; SNES Game Genie codes are not supported yet)"
+               : system_id == "snes" ? " (Game Genie: XXXX-XXXX; Pro Action Replay: 8 hex digits)"
                                      : "");
       return false;
     }

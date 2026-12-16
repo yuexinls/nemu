@@ -22,6 +22,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -71,6 +72,10 @@ class EmulationThread {
   // Called on the worker after every emulated frame (each one of a fast-forward
   // step too), before the step's own hook. Set before start().
   void set_each_frame(std::function<void(Console&)> fn) { each_frame_ = std::move(fn); }
+  // Called (on the worker) when a step took longer than kSlowStepMs, with where
+  // the time went: for the log, when a player sees a freeze.
+  static constexpr int kSlowStepMs = 100;
+  void set_slow_step(std::function<void(const std::string&)> fn) { slow_step_ = std::move(fn); }
   void set_frames_per_step(int n) { frames_per_step_ = n < 1 ? 1 : n; }
 
   // Runs `fn` on the worker between steps and returns when it is done. Inline
@@ -93,6 +98,7 @@ class EmulationThread {
   Console& console_;
   AfterStep after_step_;
   std::function<void(Console&)> each_frame_;
+  std::function<void(const std::string&)> slow_step_;
   int ports_;  // a core's port layout does not change once it exists
 
   std::mutex input_mutex_;

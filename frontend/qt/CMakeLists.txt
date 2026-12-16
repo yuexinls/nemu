@@ -53,7 +53,7 @@ qt_add_qml_module(nemu_qt_ui
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
-          screenshots.h screenshots.cpp network.h network.cpp)
+          screenshots.h screenshots.cpp network.h network.cpp log_file.h log_file.cpp)
 target_include_directories(nemu_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemu_qt_ui PUBLIC nemu_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network Qt6::Svg rcheevos)
 

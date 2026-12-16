@@ -12,6 +12,7 @@
 //    every frame (through Console::memory_regions: any console).
 // Accepted forms (several in one entry, separated by '+', ',' or spaces):
 //  - NES Game Genie: 6 or 8 letters of APZLGITYEOXUKSVN ("SXIOPO");
+//  - SNES Game Genie: "XXXX-XXXX" (a read patch);
 //  - SNES Pro Action Replay: 8 hex digits, 24-bit address then value
 //    ("7E0DBF09"): a RAM write in work RAM, else a read patch;
 //  - raw "AAAA:VV" (hex, up to 24 bits): a RAM write where the console maps RAM, else a read
@@ -34,6 +35,7 @@ struct Cheat {
 
 // Decodes one Game Genie code (6 or 8 letters, any case) into a read patch.
 bool decode_game_genie(const std::string& code, Cheat& out);
+bool decode_snes_game_genie(const std::string& code, Cheat& out);
 
 // Parses a cheat entry for a system ("nes"...). `ram` lists the console's
 // mapped memory: raw codes inside it become RAM writes. False with `error`
