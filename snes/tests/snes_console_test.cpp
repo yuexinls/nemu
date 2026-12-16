@@ -103,11 +103,18 @@ int main(int, char**) {
     CHECK(!load(c, junk, error));
     CHECK(c.loaded());
     // A cartridge with a coprocessor is refused, by name.
-    CHECK(!load(c, program(0x13).rom, error));  // Super FX + RAM
-    CHECK(error.find("Super FX") != std::string::npos);
+    CHECK(!load(c, program(0x03).rom, error));  // DSP
+    CHECK(error.find("DSP") != std::string::npos);
     CHECK(!load(c, program(0x34).rom, error));
     CHECK(error.find("SA-1") != std::string::npos);
     CHECK(c.loaded());
+    // The Super FX runs (M20): its cartridge loads, with its game pak RAM as the .srm.
+    RomBuilder fx = program(0x15);
+    fx.rom[0x7FBD] = 0x05;
+    CHECK(load(c, fx.rom, error));
+    CHECK(c.snes().gsu() != nullptr);
+    const auto regions = c.memory_regions();
+    CHECK(regions.size() == 2 && regions[1].size == 0x8000 && regions[1].persistent);
   }
 
   // --- controllers ---

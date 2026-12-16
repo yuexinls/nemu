@@ -72,7 +72,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
-    if (probe.has_coprocessor()) {
+    if (probe.has_coprocessor() && !probe.super_fx()) {  // (the Super FX runs: M20)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }

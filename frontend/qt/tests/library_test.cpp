@@ -134,6 +134,18 @@ int main(int argc, char** argv) {
     CHECK(model.data(model.index(m), GameListModel::SecondsRole).toLongLong() == 725);
     CHECK(model.data(model.index(m), GameListModel::PlayedTextRole).toString() == "12 min");
     CHECK(model.data(model.index(m), GameListModel::LastPlayedTextRole).toString() == "Today");
+    {  // play time ticking while a game runs: rows update in place, the view is not rebuilt
+      int resets = 0, changes = 0;
+      auto c1 = QObject::connect(&model, &QAbstractItemModel::modelReset, [&] { ++resets; });
+      auto c2 = QObject::connect(&model, &QAbstractItemModel::dataChanged, [&] { ++changes; });
+      lib.updateSession(s2, 185);
+      CHECK_EQ(resets, 0);
+      CHECK(changes > 0);
+      CHECK(model.data(model.index(m), GameListModel::SecondsRole).toLongLong() == 785);
+      QObject::disconnect(c1);
+      QObject::disconnect(c2);
+      lib.updateSession(s2, 125);  // (back, for what follows)
+    }
     model.setSortKey(GameListModel::ByTimePlayed);
     CHECK(model.data(model.index(0), GameListModel::TitleRole).toString() == "The Legend of Zelda");  // favorite
     CHECK(model.data(model.index(1), GameListModel::TitleRole).toString() == "Super Mario Bros.");

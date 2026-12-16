@@ -270,6 +270,9 @@ target_link_libraries(snes_frame_check PRIVATE snes_core frontend_lib)
 add_executable(snes_console_test snes/tests/snes_console_test.cpp)
 target_link_libraries(snes_console_test PRIVATE snes_core frontend_lib)
 add_test(NAME snes_console_test COMMAND snes_console_test)
+add_executable(snes_gsu_test snes/tests/snes_gsu_test.cpp)
+target_link_libraries(snes_gsu_test PRIVATE snes_core)
+add_test(NAME snes_gsu_test COMMAND snes_gsu_test)
 add_executable(snes_ppu_test snes/tests/snes_ppu_test.cpp)
 target_link_libraries(snes_ppu_test PRIVATE snes_core)
 add_test(NAME snes_ppu_test COMMAND snes_ppu_test)
@@ -370,6 +373,36 @@ endforeach()
 if(NEMU_UNDISBELIEVER_FOUND EQUAL 0)
   message(STATUS "undisbeliever's test ROMs not found in ${NEMU_SNES_ROMS}/undisbeliever: skipping snes_ud_*")
 endif()
+
+# PeterLemon's Super FX tests (his SNES repository, CHIP/GSU), flat in peterlemon/gsu/: the
+# instruction tests print PASS/FAIL for each case; the graphics demos are checked by CRC (each
+# picture matched his screenshot, except 256x192 PlotPixel, whose screenshot is 2 lines higher
+# than its own HDMA table puts it: the 128 and 160 versions match exactly).
+file(GLOB NEMU_GSU_TESTS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/gsu/GSU[A-Z]*.sfc)
+foreach(rom ${NEMU_GSU_TESTS})
+  get_filename_component(name ${rom} NAME_WE)
+  if(NOT name MATCHES "BPP")
+    add_test(NAME snes_gsu_${name} COMMAND snes_text_runner ${rom} --pass PASS --fail FAIL --frames 600 --run-all)
+  endif()
+endforeach()
+set(NEMU_GSU_FRAME_CHECKS
+  "GSU2BPP256x128FillPoly|5E4B087A" "GSU2BPP256x160FillPoly|419A9B6A" "GSU2BPP256x192FillPoly|B015930F"
+  "GSU2BPP256x128PlotLine|B9FA35E8" "GSU2BPP256x160PlotLine|592C37C6" "GSU2BPP256x192PlotLine|766DEC6A"
+  "GSU2BPP256x128PlotPixel|3EF46F5B" "GSU2BPP256x160PlotPixel|2125FC4B" "GSU2BPP256x192PlotPixel|D0AAF42E"
+  "GSU4BPP256x128FillPoly|5E4B087A" "GSU4BPP256x160FillPoly|419A9B6A" "GSU4BPP256x192FillPoly|B015930F"
+  "GSU4BPP256x128PlotLine|B9FA35E8" "GSU4BPP256x160PlotLine|592C37C6" "GSU4BPP256x192PlotLine|766DEC6A"
+  "GSU4BPP256x128PlotPixel|3EF46F5B" "GSU4BPP256x160PlotPixel|2125FC4B" "GSU4BPP256x192PlotPixel|D0AAF42E"
+  "GSU8BPP256x128FillPoly|5E4B087A" "GSU8BPP256x160FillPoly|419A9B6A" "GSU8BPP256x192FillPoly|B015930F"
+  "GSU8BPP256x128PlotLine|B9FA35E8" "GSU8BPP256x160PlotLine|592C37C6" "GSU8BPP256x192PlotLine|766DEC6A"
+  "GSU8BPP256x128PlotPixel|3EF46F5B" "GSU8BPP256x160PlotPixel|2125FC4B" "GSU8BPP256x192PlotPixel|D0AAF42E")
+foreach(check ${NEMU_GSU_FRAME_CHECKS})
+  string(REPLACE "|" ";" parts "${check}")
+  list(GET parts 0 name)
+  list(GET parts 1 crc)
+  if(EXISTS ${NEMU_SNES_ROMS}/peterlemon/gsu/${name}.sfc)
+    add_test(NAME snes_gsu_${name} COMMAND snes_frame_check ${NEMU_SNES_ROMS}/peterlemon/gsu/${name}.sfc --frames 300 --crc ${crc})
+  endif()
+endforeach()
 
 # CPUTest/SPC700/*/SPC700*.sfc, flat in peterlemon/ (the SPC700 ones take ~1800 frames)
 file(GLOB NEMU_PETERLEMON_ROMS CONFIGURE_DEPENDS ${NEMU_SNES_ROMS}/peterlemon/CPU*.sfc ${NEMU_SNES_ROMS}/peterlemon/SPC700*.sfc)

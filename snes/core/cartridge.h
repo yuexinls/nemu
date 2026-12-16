@@ -37,6 +37,7 @@ class Cartridge {
   const std::string& title() const { return title_; }
   u8 chipset() const { return chipset_; }       // header $FFD6
   bool has_coprocessor() const { return (chipset_ & 0x0F) >= 0x03; }  // (DSP, SuperFX, SA-1, ...)
+  bool super_fx() const { return has_coprocessor() && (chipset_ >> 4) == 0x1; }
   const std::vector<u8>& rom() const { return rom_; }
   std::vector<u8>& sram() { return sram_; }
   int header_offset() const { return header_; }  // where the header was found (in the ROM)

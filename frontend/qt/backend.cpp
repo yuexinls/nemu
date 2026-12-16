@@ -19,6 +19,7 @@
 #include "frontend/qt/qt_keys.h"
 #include <QDir>
 #include <QImage>
+#include <QThreadPool>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QShortcutEvent>
@@ -522,11 +523,17 @@ void Backend::takeSnapshot() {
       (frame_.display_width != frame_.width || frame_.display_height != frame_.height))
     img = img.scaled(frame_.display_width, frame_.display_height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
   const QString path = library_->snapshotPath(game_hash_);
-  QDir().mkpath(QFileInfo(path).absolutePath());
-  if (img.save(path, "PNG")) {
-    library_->noteSnapshot(game_hash_);
-    snapshot_taken_ = true;
-  }
+  snapshot_taken_ = true;  // (one attempt a session)
+  // Encoded and written on a pool thread: the interface thread draws the game.
+  QPointer<Library> library = library_;
+  const QString hash = game_hash_;
+  QThreadPool::globalInstance()->start([img = std::move(img), path, library, hash] {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (!img.save(path, "PNG")) return;
+    QMetaObject::invokeMethod(qApp, [library, hash] {  // (back on the interface thread)
+      if (library) library->noteSnapshot(hash);
+    }, Qt::QueuedConnection);
+  });
 }
 
 void Backend::setPaused(bool paused) {

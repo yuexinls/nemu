@@ -6,6 +6,7 @@
 
 #pragma once
 #include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "snes/core/apu.h"
 #include "snes/core/cartridge.h"
 #include "snes/core/cpu.h"
+#include "snes/core/gsu.h"
 #include "snes/core/ppu.h"
 
 namespace emu::snes {
@@ -63,12 +65,14 @@ class Snes {
   void line_end() {  // (from the CPU's timing, before V advances)
     ppu_.end_line(cpu_.vcounter());
     apu_.catch_up(cpu_.clock());
+    if (gsu_) sync_gsu();
   }
 
   Cpu& cpu() { return cpu_; }
   Apu& apu() { return apu_; }
   Ppu& ppu() { return ppu_; }
   Cartridge& cartridge() { return cart_; }
+  Gsu* gsu() { return gsu_.get(); }  // (a Super FX cartridge's)
   std::array<u8, 0x20000>& wram() { return wram_; }
   Region region() const { return region_; }
 
@@ -76,6 +80,14 @@ class Snes {
 
  private:
   u8 read_a_bus(u32 addr, u8 open_bus);
+  // The Super FX board's map: GSU registers $3000-$34FF, RAM at $6000-$7FFF
+  // (its first 8 KiB) and $70-$71, ROM LoROM in $00-$3F and linear in $40-$5F.
+  u8 gsu_read(u32 addr, u8 open_bus);
+  void gsu_write(u32 addr, u8 data);
+  void sync_gsu() {
+    gsu_->run_until(cpu_.clock());
+    cpu_.set_cart_irq(gsu_->irq());
+  }
   u8 patched(u32 addr, u8 v) const {
     for (const ReadPatch& p : patches_) {
       const u32 bank = p.address >> 16;
@@ -87,6 +99,7 @@ class Snes {
 
   std::vector<ReadPatch> patches_;
   Cartridge cart_;
+  std::unique_ptr<Gsu> gsu_;
   Ppu ppu_;
   Cpu cpu_;
   Apu apu_;

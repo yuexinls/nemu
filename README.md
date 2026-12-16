@@ -40,6 +40,8 @@ CPUTest/CPU and CPUTest/SPC700 in github.com/PeterLemon/SNES). blargg's SNES APU
 `spc_mem_access_times.sfc`, `spc_dsp6.sfc`) go in `blargg/`. PeterLemon's PPU
 demos go, flat, in `peterlemon/ppu/` (the `.sfc` files from PPU/ in his
 repository, and Games/MonsterFarmJump): their pictures are checked by CRC.
+PeterLemon's Super FX tests (his `CHIP/GSU` folder: the `GSUTest` ROMs and
+the 2/4/8BPP demos) go, flat, in `peterlemon/gsu/`.
 undisbeliever's snes-test-roms (build them with their `make`, which needs the
 bass-untech submodule) go, flat, in `undisbeliever/` (the `.sfc` files from
 `bin/`); the ones CMakeLists.txt names are checked the same way.

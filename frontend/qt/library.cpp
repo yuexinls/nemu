@@ -63,6 +63,10 @@ bool Library::open(QString* error) {
     return false;
   }
   QSqlQuery q(db);
+  // Write-ahead log, synced at checkpoints: a commit (play time every 30 s, an
+  // unlock) no longer waits for the disk on the interface thread.
+  q.exec("PRAGMA journal_mode = WAL");
+  q.exec("PRAGMA synchronous = NORMAL");
   q.exec("PRAGMA user_version");
   const int version = q.next() ? q.value(0).toInt() : 0;
   if (version > kSchemaVersion) {

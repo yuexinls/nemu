@@ -10,6 +10,7 @@ namespace emu::snes {
 
 bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> region) {
   if (!cart_.load(std::move(rom), error)) return false;
+  gsu_ = cart_.super_fx() ? std::make_unique<Gsu>(cart_.rom(), cart_.sram()) : nullptr;
   region_ = region.value_or(cart_.region());
   power();
   return true;
@@ -21,6 +22,7 @@ void Snes::power() {
   ppu_.power();
   apu_.power(region_);
   cpu_.power(region_);
+  if (gsu_) gsu_->power();
 }
 
 void Snes::reset() {
@@ -29,6 +31,11 @@ void Snes::reset() {
   apu_.catch_up(cpu_.clock());
   apu_.reset();
   cpu_.reset();
+  if (gsu_) {
+    gsu_->reset();
+    gsu_->run_until(cpu_.clock());  // (its clock joins the CPU's)
+    cpu_.set_cart_irq(false);
+  }
 }
 
 void Snes::run_frame() {
@@ -49,8 +56,54 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
       return open_bus;
     }
   }
+  if (gsu_) return gsu_read(addr, open_bus);
   u8 v;
   return cart_.read(addr, v) ? v : open_bus;
+}
+
+u8 Snes::gsu_read(u32 addr, u8 open_bus) {
+  const u32 bank = (addr >> 16) & 0x7F, a = addr & 0xFFFF;
+  if (bank < 0x40 && a >= 0x3000 && a < 0x3500) {
+    sync_gsu();
+    const u8 v = gsu_->read_io(u16(a), open_bus);
+    cpu_.set_cart_irq(gsu_->irq());
+    return v;
+  }
+  if ((bank < 0x40 && a >= 0x8000) || (bank >= 0x40 && bank < 0x60)) {
+    if (gsu_->go()) sync_gsu();
+    if (gsu_->owns_rom()) return Gsu::rom_pattern(a);  // (the vectors point into WRAM)
+    const auto& rom = cart_.rom();
+    if (rom.empty()) return open_bus;
+    const u32 off = bank < 0x40 ? bank * 0x8000 + (a & 0x7FFF) : (bank - 0x40) * 0x10000 + a;
+    return rom[off % rom.size()];
+  }
+  const bool low = bank < 0x40 && a >= 0x6000 && a < 0x8000;
+  if (low || bank == 0x70 || bank == 0x71) {
+    sync_gsu();
+    auto& ram = cart_.sram();
+    if (gsu_->owns_ram() || ram.empty()) return open_bus;
+    const u32 off = low ? a - 0x6000 : (bank & 1) << 16 | a;
+    return ram[off % ram.size()];
+  }
+  return open_bus;
+}
+
+void Snes::gsu_write(u32 addr, u8 data) {
+  const u32 bank = (addr >> 16) & 0x7F, a = addr & 0xFFFF;
+  if (bank < 0x40 && a >= 0x3000 && a < 0x3500) {
+    sync_gsu();
+    gsu_->write_io(u16(a), data);
+    cpu_.set_cart_irq(gsu_->irq());
+    return;
+  }
+  const bool low = bank < 0x40 && a >= 0x6000 && a < 0x8000;
+  if (low || bank == 0x70 || bank == 0x71) {
+    sync_gsu();
+    auto& ram = cart_.sram();
+    if (gsu_->owns_ram() || ram.empty()) return;
+    const u32 off = low ? a - 0x6000 : (bank & 1) << 16 | a;
+    ram[off % ram.size()] = data;
+  }
 }
 
 void Snes::write_a(u32 addr, u8 data) {
@@ -72,6 +125,10 @@ void Snes::write_a(u32 addr, u8 data) {
       if (a == 0x4016 || (a >= 0x4200 && a < 0x4220) || a >= 0x4300) cpu_.io_write(u16(a), data);
       return;
     }
+  }
+  if (gsu_) {
+    gsu_write(addr, data);
+    return;
   }
   cart_.write(addr, data);
 }
@@ -115,6 +172,7 @@ void Snes::serialize(Archive& ar) {
   ppu_.serialize(ar);
   cpu_.serialize(ar);
   apu_.serialize(ar);
+  if (gsu_) gsu_->serialize(ar);
 }
 
 }  // namespace emu::snes

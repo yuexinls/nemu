@@ -56,9 +56,21 @@ void GameListModel::refilter() {
     }
     return by_name(a, b);
   });
-  beginResetModel();
-  shown_ = std::move(v);
-  endResetModel();
+  // The same games in the same order (play time ticking, a name or box art
+  // arriving): update the rows in place. A reset rebuilds every delegate of
+  // the library's view, a stall of the interface thread while a game runs.
+  const bool same = v.size() == shown_.size() &&
+                    std::equal(v.begin(), v.end(), shown_.begin(), [](const LibraryGame& a, const LibraryGame& b) {
+                      return a.hash == b.hash && a.path == b.path;
+                    });
+  if (same) {
+    shown_ = std::move(v);
+    if (!shown_.isEmpty()) emit dataChanged(index(0), index(static_cast<int>(shown_.size()) - 1));
+  } else {
+    beginResetModel();
+    shown_ = std::move(v);
+    endResetModel();
+  }
   emit countChanged();  // count, total or hiddenCount may have changed
 }
 

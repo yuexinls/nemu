@@ -110,6 +110,12 @@ class Cpu final : public W65816::Bus {
   void end_of_line();
   void nmi_check();
   void irq_fire();
+
+ public:
+  // The cartridge's /IRQ (the Super FX's STOP): the CPU sees TIMEUP or it.
+  void set_cart_irq(bool level);
+
+ private:
   void joypad_step();
 
   void dma_edge(int speed);
@@ -148,6 +154,7 @@ class Cpu final : public W65816::Bus {
   // Interrupts
   bool rdnmi_ = false;   // RDNMI bit 7 (the vblank NMI flag)
   bool timeup_ = false;  // TIMEUP bit 7 (the IRQ flag; drives the CPU's IRQ line)
+  bool cart_irq_ = false;  // the cartridge's IRQ line (a coprocessor's), ORed with TIMEUP
 
   // The multiply/divide unit works one step per CPU cycle.
   int mul_steps_ = 0, div_steps_ = 0;

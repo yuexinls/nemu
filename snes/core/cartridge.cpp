@@ -66,7 +66,10 @@ bool Cartridge::load(std::vector<u8> data, std::string& error) {
   while (!title_.empty() && title_.back() == ' ') title_.pop_back();
   fast_rom_ = h[0x25] & 0x10;
   chipset_ = h[0x26];
-  const u8 ram_size = h[0x28];
+  u8 ram_size = h[0x28];
+  // The Super FX's game pak RAM is sized by the expansion RAM byte ($FFBD)
+  // instead (32 KiB: 5); boards had at least 32 KiB.
+  if ((chipset_ >> 4) == 0x1) ram_size = h[0x0D] >= 5 && h[0x0D] <= 7 ? h[0x0D] : 5;
   sram_.assign(ram_size > 0 && ram_size <= 9 ? size_t(1024) << ram_size : 0, 0xFF);
   const u8 country = h[0x29];
   region_ = (country >= 0x02 && country <= 0x0C) ? Region::Pal : Region::Ntsc;

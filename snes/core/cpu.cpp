@@ -63,7 +63,7 @@ void Cpu::reset() {
   joy_busy_until_ = 0;
   refresh_stall_ = 0;
   for (Pad& p : pads_) p.latch(false);
-  core_.set_irq(false);
+  core_.set_irq(cart_irq_);
   core_.reset();
 }
 
@@ -182,6 +182,11 @@ void Cpu::irq_fire() {
   core_.set_irq(true);
 }
 
+void Cpu::set_cart_irq(bool level) {
+  cart_irq_ = level;
+  core_.set_irq(timeup_ || cart_irq_);
+}
+
 // Auto-joypad: latch, then 16 bits from each port into JOY1-4, a bit per 256 clocks.
 void Cpu::joypad_step() {
   if (joy_counter_ >= 33) {
@@ -283,7 +288,7 @@ u8 Cpu::io_read(u16 addr) {
     case 0x4211: {  // TIMEUP: the IRQ flag (reading acknowledges the IRQ)
       const u8 v = u8((mdr_ & 0x7F) | (timeup_ ? 0x80 : 0));
       timeup_ = false;
-      core_.set_irq(false);
+      core_.set_irq(cart_irq_);
       return v;
     }
     case 0x4212: {  // HVBJOY
@@ -332,7 +337,7 @@ void Cpu::io_write(u16 addr, u8 data) {
       if (!nmi_was_on && (data & 0x80) && rdnmi_) core_.nmi();  // enabled during vblank: NMI now
       if (!(data & 0x30)) {
         timeup_ = false;
-        core_.set_irq(false);
+        core_.set_irq(cart_irq_);
       }
       break;
     }
@@ -547,6 +552,7 @@ void Cpu::serialize(Archive& ar) {
   ar.io(joy_);
   ar.io(rdnmi_);
   ar.io(timeup_);
+  ar.io(cart_irq_);
   ar.io(mul_steps_);
   ar.io(div_steps_);
   ar.io(alu_shift_);
