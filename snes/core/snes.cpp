@@ -12,6 +12,8 @@ bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> r
   if (!cart_.load(std::move(rom), error)) return false;
   gsu_ = cart_.super_fx() ? std::make_unique<Gsu>(cart_.rom(), cart_.sram()) : nullptr;
   nec_.reset();
+  sdd1_ = cart_.sdd1() ? std::make_unique<Sdd1>(cart_.rom()) : nullptr;
+  sa1_ = cart_.sa1() ? std::make_unique<Sa1>(cart_.rom(), cart_.sram()) : nullptr;
   if (cart_.nec_dsp()) {
     if (dsp_firmware_.empty()) {
       error = "this game needs the DSP-" + std::to_string(cart_.dsp_number()) + " chip's firmware";
@@ -41,6 +43,8 @@ void Snes::power() {
   cpu_.power(region_);
   if (gsu_) gsu_->power();
   if (nec_) nec_->power();
+  if (sa1_) sa1_->power(region_ == Region::Pal);
+  if (sdd1_) sdd1_->power();
 }
 
 void Snes::reset() {
@@ -57,6 +61,12 @@ void Snes::reset() {
   if (nec_) {
     sync_nec();
     nec_->reset();
+  }
+  if (sdd1_) sdd1_->reset();
+  if (sa1_) {
+    sync_sa1();
+    sa1_->reset();
+    cpu_.set_cart_irq(false);
   }
 }
 
@@ -79,6 +89,17 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
     }
   }
   if (gsu_) return gsu_read(addr, open_bus);
+  if (sdd1_) {
+    u8 v;
+    if (!(bank & 0x40) && a >= 0x4800 && a < 0x4810) return sdd1_->io_read(u16(a), v) ? v : open_bus;
+    if (sdd1_->read(addr, v)) return v;
+    return cart_.read(addr, v) ? v : open_bus;  // (battery RAM)
+  }
+  if (sa1_) {
+    if (Sa1::shared(addr)) sync_sa1();
+    u8 v;
+    return sa1_->snes_read(addr, v) ? v : open_bus;
+  }
   bool sr;
   if (nec_ && nec_at(addr, sr)) {
     sync_nec();
@@ -149,6 +170,7 @@ void Snes::write_a(u32 addr, u8 data) {
       return;
     }
     if (a >= 0x4000 && a < 0x4400) {
+      if (sdd1_ && a >= 0x4300) sdd1_->dma_write(u16(a), data);  // (it watches the DMA registers)
       if (a == 0x4016 || (a >= 0x4200 && a < 0x4220) || a >= 0x4300) cpu_.io_write(u16(a), data);
       return;
     }
@@ -157,6 +179,15 @@ void Snes::write_a(u32 addr, u8 data) {
     gsu_write(addr, data);
     return;
   }
+  if (sa1_) {
+    if (Sa1::shared(addr)) {
+      sync_sa1();
+      sa1_->snes_write(addr, data);
+      cpu_.set_cart_irq(sa1_->snes_irq());
+    }
+    return;
+  }
+  if (sdd1_ && !(bank & 0x40) && sdd1_->io_write(u16(a), data)) return;
   bool sr;
   if (nec_ && nec_at(addr, sr)) {
     sync_nec();
@@ -207,6 +238,8 @@ void Snes::serialize(Archive& ar) {
   apu_.serialize(ar);
   if (gsu_) gsu_->serialize(ar);
   if (nec_) nec_->serialize(ar);
+  if (sa1_) sa1_->serialize(ar);
+  if (sdd1_) sdd1_->serialize(ar);
 }
 
 }  // namespace emu::snes

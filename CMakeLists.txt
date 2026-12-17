@@ -273,6 +273,12 @@ add_test(NAME snes_console_test COMMAND snes_console_test)
 add_executable(snes_gsu_test snes/tests/snes_gsu_test.cpp)
 target_link_libraries(snes_gsu_test PRIVATE snes_core)
 add_test(NAME snes_gsu_test COMMAND snes_gsu_test)
+add_executable(snes_sa1_test snes/tests/snes_sa1_test.cpp)
+target_link_libraries(snes_sa1_test PRIVATE snes_core)
+add_test(NAME snes_sa1_test COMMAND snes_sa1_test)
+add_executable(snes_sdd1_test snes/tests/snes_sdd1_test.cpp)
+target_link_libraries(snes_sdd1_test PRIVATE snes_core)
+add_test(NAME snes_sdd1_test COMMAND snes_sdd1_test)
 # The DSP-1's firmware is the player's (not part of Nemu): put dsp1b.rom in
 # snes/tests/firmware/ (or point NEMU_SNES_FIRMWARE elsewhere) to test the uPD7725 with it.
 set(NEMU_SNES_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/firmware" CACHE PATH "Folder with dsp1b.rom (optional)")

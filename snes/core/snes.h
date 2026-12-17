@@ -17,6 +17,8 @@
 #include "snes/core/cartridge.h"
 #include "snes/core/cpu.h"
 #include "snes/core/gsu.h"
+#include "snes/core/sa1.h"
+#include "snes/core/sdd1.h"
 #include "snes/core/upd7725.h"
 #include "snes/core/ppu.h"
 
@@ -68,6 +70,7 @@ class Snes {
     apu_.catch_up(cpu_.clock());
     if (gsu_) sync_gsu();
     if (nec_) sync_nec();
+    if (sa1_) sync_sa1();
   }
 
   Cpu& cpu() { return cpu_; }
@@ -76,6 +79,8 @@ class Snes {
   Cartridge& cartridge() { return cart_; }
   Gsu* gsu() { return gsu_.get(); }  // (a Super FX cartridge's)
   Upd7725* dsp_chip() { return nec_.get(); }  // (a DSP-1..4 cartridge's)
+  Sa1* sa1() { return sa1_.get(); }  // (an SA-1 cartridge's)
+  Sdd1* sdd1() { return sdd1_.get(); }  // (an S-DD1 cartridge's)
   // The firmware for a DSP cartridge (its program and data ROMs), before load().
   void set_dsp_firmware(std::vector<u8> data) { dsp_firmware_ = std::move(data); }
   std::array<u8, 0x20000>& wram() { return wram_; }
@@ -106,6 +111,10 @@ class Snes {
     gsu_->run_until(cpu_.clock());
     cpu_.set_cart_irq(gsu_->irq());
   }
+  void sync_sa1() {
+    sa1_->run_until(cpu_.clock());
+    cpu_.set_cart_irq(sa1_->snes_irq());
+  }
   u8 patched(u32 addr, u8 v) const {
     for (const ReadPatch& p : patches_) {
       const u32 bank = p.address >> 16;
@@ -119,6 +128,8 @@ class Snes {
   Cartridge cart_;
   std::unique_ptr<Gsu> gsu_;
   std::unique_ptr<Upd7725> nec_;
+  std::unique_ptr<Sa1> sa1_;
+  std::unique_ptr<Sdd1> sdd1_;
   NecMap nec_map_;
   std::vector<u8> dsp_firmware_;
   Ppu ppu_;

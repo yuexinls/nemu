@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     }
     CHECK(Metadata::libretroSystem("nes") == "Nintendo - Nintendo Entertainment System");
     CHECK(Metadata::libretroSystem("test").isEmpty());
-    const QByteArray zelda2 = nes_rom('L'), mario2 = nes_rom('S'), tom = nes_rom('T'), none = nes_rom('N');
+    const QByteArray zelda2 = nes_rom('L'), mario2 = nes_rom('S'), tom = nes_rom('T'), none = nes_rom('N'), rev = nes_rom('R');
     const QString sys = "Nintendo - Nintendo Entertainment System";
     const QString server = tmp.filePath("server");
     QByteArray dat = "clrmamepro (\n\tname \"" + sys.toUtf8() + "\"\n)\n\n";
@@ -254,9 +254,10 @@ int main(int argc, char** argv) {
     entry("Legend of Zelda, The (USA)", zelda2);
     entry("Tom & Jerry (USA)", tom);
     entry("Nothing Anywhere (Japan)", none);
+    entry("Revised Game (USA) (Rev 2)", rev);
     CHECK(write(server + "/db/" + sys + ".dat", dat));
     const auto parsed = Metadata::parseDat(dat);
-    CHECK(parsed.size() == 3 && parsed.value(sha1_after_header(zelda2)) == "Legend of Zelda, The (USA)");
+    CHECK(parsed.size() == 4 && parsed.value(sha1_after_header(zelda2)) == "Legend of Zelda, The (USA)");
     QImage art(36, 51, QImage::Format_RGB32);
     art.fill(Qt::red);
     QDir().mkpath(server + "/thumbs/" + sys + "/Named_Boxarts");
@@ -265,6 +266,10 @@ int main(int argc, char** argv) {
     CHECK(art.save(server + "/thumbs/" + sys + "/Named_Boxarts/Tom _ Jerry (USA).png"));
     CHECK(art.save(server + "/gh/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Mario Bros (World).png"));
     CHECK(write(server + "/thumbs/" + sys + "/Named_Boxarts/Broken.png", "not a png"));
+    // A revision as libretro's repository has it: a git symbolic link, served as its text.
+    CHECK(write(server + "/gh/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Revised Game (USA) (Rev 2).png",
+                "Revised Game (USA).png"));
+    CHECK(art.save(server + "/gh/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/Revised Game (USA).png"));
     Metadata::Sources sources;
     sources.database = QUrl::fromLocalFile(server + "/db").toString() + "/";
     sources.thumbnails = QUrl::fromLocalFile(server + "/thumbs").toString() + "/";
@@ -276,6 +281,7 @@ int main(int argc, char** argv) {
     CHECK(write(dir2 + "/tom.nes", tom));                     // '&' in its name
     CHECK(write(dir2 + "/x.nes", none));                      // no art anywhere
     CHECK(write(dir2 + "/Broken.nes", nes_rom('B')));         // "art" that is not a picture
+    CHECK(write(dir2 + "/rev.nes", rev));                     // its art behind a symbolic link
     {
       Library lib(registry, data2);
       CHECK(lib.open());
@@ -295,6 +301,7 @@ int main(int argc, char** argv) {
       const int m = find(model, "Mario Bros");
       CHECK(m >= 0 && model.data(model.index(m), GameListModel::DbNameRole).toString().isEmpty());
       CHECK(QFile::exists(lib.boxartPath(sha1_after_header(mario2))));  // from the fallback
+      CHECK(QImage(lib.boxartPath(sha1_after_header(rev))).size() == QSize(36, 51));  // the link followed
       LibraryGame g;
       CHECK(lib.game(sha1_after_header(none), &g) && g.boxart_state == 2 && g.boxart.isEmpty());  // none: noted
       CHECK(find(model, "Nothing Anywhere") >= 0);

@@ -32,7 +32,7 @@ int Cartridge::score_header(u32 offset) const {
     default: break;
   }
   if (u16(checksum + complement) == 0xFFFF) score += 4;
-  if (offset == 0x7FB0 && map_mode == 0x20) score += 2;
+  if (offset == 0x7FB0 && (map_mode == 0x20 || map_mode == 0x22 || map_mode == 0x23)) score += 2;  // ($22: S-DD1, $23: SA-1)
   if (offset == 0xFFB0 && map_mode == 0x21) score += 2;
   if (offset == 0x40FFB0 && map_mode == 0x25) score += 2;
   return std::max(0, score);
@@ -47,6 +47,8 @@ bool Cartridge::load(std::vector<u8> data, std::string& error) {
   rom_ = std::move(data);
   int lo = score_header(0x7FB0), hi = score_header(0xFFB0), ex = rom_.size() > 0x400000 ? score_header(0x40FFB0) : -1;
   if (ex >= 0) ex += 4;  // (a ROM this big is more likely ExHiROM than not)
+  // ...except an S-DD1 game (Star Ocean: 6 MB), whose LoROM header says so.
+  if (ex >= 0 && lo > 0 && (rom_[0x7FD6] >> 4) == 0x4 && (rom_[0x7FD6] & 0x0F) >= 3 && (rom_[0x7FD5] & ~0x10) == 0x22) ex = -1;
   u32 base = 0x7FB0;
   map_ = Map::LoRom;
   if (hi > lo && hi >= ex) {

@@ -19,7 +19,8 @@ enum class Region : u8 { Ntsc, Pal };
 // 24-bit address space. The memory map comes from the internal header, found
 // by scoring the three places it can be (LoROM $7FC0, HiROM $FFC0, ExHiROM
 // $40FFC0) the way most emulators do. Carts with coprocessors are recognised
-// (M20+ adds them) but load as plain carts for now.
+// here; the Snes adds the chips (Super FX, DSP-1..4, SA-1,
+// S-DD1).
 class Cartridge {
  public:
   enum class Map : u8 { LoRom, HiRom, ExHiRom };
@@ -38,6 +39,8 @@ class Cartridge {
   u8 chipset() const { return chipset_; }       // header $FFD6
   bool has_coprocessor() const { return (chipset_ & 0x0F) >= 0x03; }  // (DSP, SuperFX, SA-1, ...)
   bool super_fx() const { return has_coprocessor() && (chipset_ >> 4) == 0x1; }
+  bool sdd1() const { return has_coprocessor() && (chipset_ >> 4) == 0x4; }
+  bool sa1() const { return has_coprocessor() && (chipset_ >> 4) == 0x3; }
   // The uPD7725 DSPs: the header says "DSP"; which one, only the game's title tells.
   bool nec_dsp() const { return has_coprocessor() && (chipset_ >> 4) == 0x0; }
   int dsp_number() const {  // 1-4 (0: not a DSP cartridge)

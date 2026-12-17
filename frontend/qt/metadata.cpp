@@ -248,7 +248,7 @@ void Metadata::pump() {
 
 void Metadata::fetch(Job job) {
   const QUrl url = QUrl::fromEncoded(job.urls.takeFirst().toUtf8());
-  net_.get(request(url), this, [this, job](const Network::Result& r) mutable {
+  net_.get(request(url), this, [this, job, url](const Network::Result& r) mutable {
     const QByteArray data = r.error == QNetworkReply::NoError ? r.data : QByteArray();
     QImage img;
     if (!data.isEmpty() && img.loadFromData(data, "PNG") && library_) {
@@ -259,6 +259,17 @@ void Metadata::fetch(Job job) {
         f.close();
         library_->setBoxart(job.hash, true);
       }
+    } else if (job.links < 3 && data.size() < 512 && data.trimmed().endsWith(".png") && !data.contains('/')) {
+      // A git symbolic link (raw GitHub serves its text): libretro's
+      // thumbnails name many revisions as links to the main picture, e.g.
+      // "Star Fox (USA) (Rev 2).png" -> "Star Fox (USA).png". Follow it.
+      ++job.links;
+      const QString target = QString::fromUtf8(data.trimmed());
+      QString base = url.toString(QUrl::FullyEncoded);
+      base = base.left(base.lastIndexOf('/') + 1);
+      job.urls.prepend(base + QString::fromLatin1(QUrl::toPercentEncoding(target)));
+      fetch(job);
+      return;
     } else if (!job.urls.isEmpty()) {
       fetch(job);  // the next source
       return;

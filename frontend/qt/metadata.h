@@ -88,6 +88,7 @@ class Metadata : public QObject {
   struct Job {
     QString hash, system, name;
     QStringList urls;  // tried in order until one has the picture
+    int links = 0;     // symbolic links followed (a cycle stops at 3)
   };
   void loadDatabase(const QString& system);
   void databaseReady(const QString& system, const QByteArray& dat);

@@ -105,8 +105,8 @@ int main(int, char**) {
     // A cartridge with a coprocessor is refused, by name.
     CHECK(!load(c, program(0x03).rom, error));  // DSP
     CHECK(error.find("DSP") != std::string::npos);
-    CHECK(!load(c, program(0x34).rom, error));
-    CHECK(error.find("SA-1") != std::string::npos);
+    CHECK(!load(c, program(0x25).rom, error));
+    CHECK(error.find("OBC-1") != std::string::npos);
     CHECK(c.loaded());
     // The Super FX runs (M20): its cartridge loads, with its game pak RAM as the .srm.
     RomBuilder fx = program(0x15);
@@ -115,6 +115,14 @@ int main(int, char**) {
     CHECK(c.snes().gsu() != nullptr);
     const auto regions = c.memory_regions();
     CHECK(regions.size() == 2 && regions[1].size == 0x8000 && regions[1].persistent);
+    // The SA-1 runs (M22): BW-RAM is the .srm.
+    RomBuilder sa = program(0x35);
+    sa.rom[0x7FD5] = 0x23;
+    sa.rom[0x7FD8] = 0x03;
+    CHECK(load(c, sa.rom, error));
+    CHECK(c.snes().sa1() != nullptr);
+    const auto sa_regions = c.memory_regions();
+    CHECK(sa_regions.size() == 2 && sa_regions[1].size == 0x2000 && sa_regions[1].persistent);
   }
 
   // --- controllers ---
