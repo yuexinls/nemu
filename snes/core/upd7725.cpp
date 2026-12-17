@@ -6,6 +6,8 @@
 
 #include "snes/core/upd7725.h"
 
+#include <bit>
+
 namespace emu::snes {
 
 namespace {
@@ -15,15 +17,26 @@ constexpr u16 kRqm = 1 << 15, kDrs = 1 << 12, kDrc = 1 << 10;
 
 }  // namespace
 
-bool Upd7725::load_firmware(const std::vector<u8>& data, std::string& error) {
-  if (data.size() != kFirmwareSize) {
-    error = "the firmware should be " + std::to_string(kFirmwareSize) + " bytes, not " + std::to_string(data.size());
+bool Upd7725::load_firmware(const std::vector<u8>& data, std::string& error, bool upd96050, u32 hz) {
+  const size_t want = upd96050 ? kFirmwareSize96050 : kFirmwareSize;
+  if (data.size() != want) {
+    error = "the firmware should be " + std::to_string(want) + " bytes, not " + std::to_string(data.size());
     return false;
   }
-  for (size_t i = 0; i < program_.size(); ++i)
+  static_assert(std::endian::native == std::endian::little, "data_ram_bytes() assumes a little-endian host");
+  big_ = upd96050;
+  hz_ = hz;
+  pc_mask_ = big_ ? 0x3FFF : 0x7FF;
+  rp_mask_ = big_ ? 0x7FF : 0x3FF;
+  dp_mask_ = big_ ? 0x7FF : 0xFF;
+  stack_depth_ = big_ ? 16 : 4;
+  const size_t words = big_ ? 16384 : 2048, data_words = big_ ? 2048 : 1024;
+  program_.fill(0);
+  data_rom_.fill(0);
+  for (size_t i = 0; i < words; ++i)
     program_[i] = u32(data[i * 3]) | u32(data[i * 3 + 1]) << 8 | u32(data[i * 3 + 2]) << 16;
-  const size_t base = program_.size() * 3;
-  for (size_t i = 0; i < data_rom_.size(); ++i) data_rom_[i] = u16(data[base + i * 2] | data[base + i * 2 + 1] << 8);
+  const size_t base = words * 3;
+  for (size_t i = 0; i < data_words; ++i) data_rom_[i] = u16(data[base + i * 2] | data[base + i * 2 + 1] << 8);
   return true;
 }
 
@@ -31,7 +44,7 @@ void Upd7725::power() {
   ram_.fill(0);
   stack_.fill(0);
   pc_ = 0;
-  rp_ = 0x3FF;
+  rp_ = rp_mask_;
   dp_ = 0;
   a_ = b_ = tr_ = trb_ = k_ = l_ = m_ = n_ = 0;
   dr_ = sr_ = so_ = si_ = 0;
@@ -70,19 +83,19 @@ void Upd7725::write_dr(u8 data) {
 }
 
 void Upd7725::run_until(u64 master, double master_hz) {
-  const u64 target = u64(double(master) * (double(kHz) / master_hz));
+  const u64 target = u64(double(master) * (double(hz_) / master_hz));
   while (cycles_ < target) step();
 }
 
 void Upd7725::step() {
-  const u32 op = program_[pc_ & 0x7FF];
-  pc_ = u16((pc_ + 1) & 0x7FF);
+  const u32 op = program_[pc_ & pc_mask_];
+  pc_ = u16((pc_ + 1) & pc_mask_);
   switch (op >> 22) {
     case 0: exec_op(op); break;  // OP
     case 1:                      // RT: OP, then return
       exec_op(op);
-      pc_ = stack_[0];
-      stack_[0] = stack_[1], stack_[1] = stack_[2], stack_[2] = stack_[3];
+      pc_ = u16(stack_[0] & pc_mask_);
+      for (int i = 0; i + 1 < stack_depth_; ++i) stack_[size_t(i)] = stack_[size_t(i) + 1];
       break;
     case 2: exec_jp(op); break;
     default: exec_ld(u16(op >> 6), int(op & 15)); break;  // LD
@@ -107,7 +120,7 @@ void Upd7725::exec_op(u32 op) {
     case 3: idb = tr_; break;
     case 4: idb = dp_; break;
     case 5: idb = rp_; break;
-    case 6: idb = data_rom_[rp_ & 0x3FF]; break;
+    case 6: idb = data_rom_[rp_ & rp_mask_]; break;
     case 7: idb = u16(0x8000 - (fa_.s1 ? 1 : 0)); break;  // SGN: the saturation value
     case 8:
       idb = dr_;
@@ -119,13 +132,13 @@ void Upd7725::exec_op(u32 op) {
     case 12: idb = si_; break;
     case 13: idb = k_; break;
     case 14: idb = l_; break;
-    default: idb = ram_[dp_]; break;
+    default: idb = ram_[dp_ & dp_mask_]; break;
   }
 
   if (alu) {
     u16 p = 0;
     switch (pselect) {
-      case 0: p = ram_[dp_]; break;
+      case 0: p = ram_[dp_ & dp_mask_]; break;
       case 1: p = idb; break;
       case 2: p = m_; break;
       default: p = n_; break;
@@ -189,27 +202,35 @@ void Upd7725::exec_op(u32 op) {
 
   if (dst != 4) {  // (DP as the move's destination keeps the moved value)
     switch (dpl) {
-      case 1: dp_ = u8((dp_ & 0xF0) | ((dp_ + 1) & 0x0F)); break;
-      case 2: dp_ = u8((dp_ & 0xF0) | ((dp_ - 1) & 0x0F)); break;
-      case 3: dp_ = u8(dp_ & 0xF0); break;
+      // (Bits 8-10 of the uPD96050's DP clear here, as bsnes has it.)
+      case 1: dp_ = u16((dp_ & 0xF0) | ((dp_ + 1) & 0x0F)); break;
+      case 2: dp_ = u16((dp_ & 0xF0) | ((dp_ - 1) & 0x0F)); break;
+      case 3: dp_ = u16(dp_ & 0xF0); break;
       default: break;
     }
-    dp_ = u8(dp_ ^ (dphm << 4));
+    dp_ = u16((dp_ ^ (dphm << 4)) & dp_mask_);
   }
-  if (rpdcr && dst != 5) rp_ = u16((rp_ - 1) & 0x3FF);
+  if (rpdcr && dst != 5) rp_ = u16((rp_ - 1) & rp_mask_);
 }
 
 void Upd7725::exec_jp(u32 op) {
   const int brch = (op >> 13) & 0x1FF;
-  const u16 na = u16((op >> 2) & 0x7FF);
+  // The address: 11 bits, then (uPD96050) 2 bank bits, and the top bit of
+  // the current address (LJMP/LCALL clear it, HJMP/HCALL set it).
+  const u16 na = u16((op >> 2) & 0x7FF), bank = u16(op & 3);
+  const u16 jp = u16(((pc_ & 0x2000) | bank << 11 | na) & pc_mask_);
+  auto call = [&](u16 to) {
+    for (int i = stack_depth_ - 1; i > 0; --i) stack_[size_t(i)] = stack_[size_t(i) - 1];
+    stack_[0] = pc_;
+    pc_ = u16(to & pc_mask_);
+  };
   bool take = false;
   switch (brch) {
-    case 0x100: pc_ = na; return;  // JMP
-    case 0x140:                    // CALL
-      stack_[3] = stack_[2], stack_[2] = stack_[1], stack_[1] = stack_[0];
-      stack_[0] = pc_;
-      pc_ = na;
-      return;
+    case 0x000: pc_ = u16(so_ & pc_mask_); return;          // JMPSO
+    case 0x100: pc_ = u16(jp & ~0x2000); return;            // JMP (LJMP)
+    case 0x101: pc_ = u16((jp | 0x2000) & pc_mask_); return;  // HJMP
+    case 0x140: call(u16(jp & ~0x2000)); return;            // CALL (LCALL)
+    case 0x141: call(u16(jp | 0x2000)); return;             // HCALL
     case 0x080: take = !fa_.c; break;
     case 0x082: take = fa_.c; break;
     case 0x084: take = !fb_.c; break;
@@ -238,11 +259,13 @@ void Upd7725::exec_jp(u32 op) {
     case 0x0B1: take = (dp_ & 0x0F) != 0x00; break;
     case 0x0B2: take = (dp_ & 0x0F) == 0x0F; break;
     case 0x0B3: take = (dp_ & 0x0F) != 0x0F; break;
+    case 0x0B4: take = true; break;  // JNSIAK, JNSOAK: (no serial device on SNES
+    case 0x0B8: take = true; break;  // boards: never acknowledged)
     case 0x0BC: take = !(sr_ & kRqm); break;  // JNRQM
     case 0x0BE: take = sr_ & kRqm; break;     // JRQM
-    default: break;  // (the serial port's: no serial device on SNES boards)
+    default: break;
   }
-  if (take) pc_ = na;
+  if (take) pc_ = jp;
 }
 
 void Upd7725::exec_ld(u16 id, int dst) {
@@ -250,8 +273,8 @@ void Upd7725::exec_ld(u16 id, int dst) {
     case 1: a_ = id; break;
     case 2: b_ = id; break;
     case 3: tr_ = id; break;
-    case 4: dp_ = u8(id); break;
-    case 5: rp_ = u16(id & 0x3FF); break;
+    case 4: dp_ = u16(id & dp_mask_); break;
+    case 5: rp_ = u16(id & rp_mask_); break;
     case 6:
       dr_ = id;
       sr_ |= kRqm;  // (a result for the SNES)
@@ -268,25 +291,33 @@ void Upd7725::exec_ld(u16 id, int dst) {
     case 10: k_ = id; break;
     case 11:
       k_ = id;
-      l_ = data_rom_[rp_ & 0x3FF];
+      l_ = data_rom_[rp_ & rp_mask_];
       break;
     case 12:
       l_ = id;
-      k_ = ram_[dp_ | 0x40];
+      k_ = ram_[(dp_ | 0x40) & dp_mask_];
       break;
     case 13: l_ = id; break;
     case 14: trb_ = id; break;
-    case 15: ram_[dp_] = id; break;
+    case 15: ram_[dp_ & dp_mask_] = id; break;
     default: break;
   }
 }
 
 void Upd7725::serialize(Archive& ar) {
-  ar.io(ram_);
-  ar.io(stack_);
+  // (A uPD7725's state as before the uPD96050 joined: 256 RAM words, 4 stack
+  // levels, an 8-bit DP.)
+  for (size_t i = 0; i < (big_ ? ram_.size() : 256); ++i) ar.io(ram_[i]);
+  for (size_t i = 0; i < size_t(stack_depth_); ++i) ar.io(stack_[i]);
   ar.io(pc_);
   ar.io(rp_);
-  ar.io(dp_);
+  if (big_) {
+    ar.io(dp_);
+  } else {
+    u8 dp = u8(dp_);
+    ar.io(dp);
+    dp_ = dp;
+  }
   ar.io(a_);
   ar.io(b_);
   ar.io(tr_);

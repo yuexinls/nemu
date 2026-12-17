@@ -2,9 +2,12 @@
 
 An accuracy-first emulator in C++20 for Nintendo consoles, verified against
 test ROMs. It runs NES games, and SNES games (`.sfc`/`.smc`), including those with a
-Super FX, SA-1, S-DD1, SPC7110, OBC-1, CX4 or DSP-1 to DSP-4 chip in the cartridge (the DSPs and the CX4
-need their firmware file in Nemu's firmware folder); games with other chips (ST010,
-ST011, ...) are refused by name until those are emulated. The N64 comes later.
+Super FX, SA-1, S-DD1, SPC7110, OBC-1, CX4, ST010/ST011 or DSP-1 to DSP-4 chip
+in the cartridge (the DSPs, the CX4 and the ST010/ST011 need their firmware file
+in Nemu's firmware folder); games with other chips (ST018, S-RTC, Super Game
+Boy, ...) are refused by name. The Game Boy comes next, then the GBA and the N64.
+
+Also, most of the emulator code is 95% vibed by Claude so… yeah.
 
 ## Run the tests
 ```

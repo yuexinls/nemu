@@ -83,7 +83,7 @@ class Snes {
   Ppu& ppu() { return ppu_; }
   Cartridge& cartridge() { return cart_; }
   Gsu* gsu() { return gsu_.get(); }  // (a Super FX cartridge's)
-  Upd7725* dsp_chip() { return nec_.get(); }  // (a DSP-1..4 cartridge's)
+  Upd7725* dsp_chip() { return nec_.get(); }  // (a DSP-1..4 or ST010/ST011 cartridge's)
   Sa1* sa1() { return sa1_.get(); }  // (an SA-1 cartridge's)
   Cx4* cx4() { return cx4_.get(); }  // (a CX4 cartridge's)
   Obc1* obc1() { return obc1_.get(); }  // (an OBC-1 cartridge's)
@@ -109,6 +109,12 @@ class Snes {
     u8 bank_lo = 0, bank_hi = 0;
     u16 addr_lo = 0, addr_hi = 0, sr_bit = 0;
   };
+  // (The ST010/ST011 boards: DR/SR at $60-$67:0000-3FFF, SR at odd
+  // addresses; the data RAM at $68-$6F:0000-7FFF.)
+  bool nec_ram_at(u32 addr) const {
+    const u32 bank = (addr >> 16) & 0x7F;
+    return nec_->is_upd96050() && bank >= 0x68 && bank <= 0x6F && (addr & 0x8000) == 0;
+  }
   bool nec_at(u32 addr, bool& sr) const {
     const u32 bank = (addr >> 16) & 0x7F, a = addr & 0xFFFF;
     if (bank < nec_map_.bank_lo || bank > nec_map_.bank_hi || a < nec_map_.addr_lo || a > nec_map_.addr_hi) return false;

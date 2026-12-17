@@ -96,22 +96,26 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   std::vector<u8> rom(data, data + size);
   int probe_dsp = 0;
   bool probe_cx4 = false;
+  int probe_st = 0;
   {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
     probe_dsp = probe.dsp_number();
     probe_cx4 = probe.cx4();
+    probe_st = probe.st_number();
     if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() &&
-        !probe.spc7110() && !probe.obc1() && !probe.cx4()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25, CX4 M26)
+        !probe.spc7110() && !probe.obc1() && !probe.cx4() &&
+        !probe.st01x()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25, CX4 M26, ST010/011 M27)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }
   }
   auto fresh = std::make_unique<Snes>();
-  if (probe_dsp || probe_cx4) {  // the chip's firmware, from the player's firmware folder
+  if (probe_dsp || probe_cx4 || probe_st) {  // the chip's firmware, from the player's firmware folder
     const int n = probe_dsp;
     std::vector<std::string> names;
     if (probe_cx4) names = {"cx4.rom"};
+    else if (probe_st) names = {"st0" + std::to_string(probe_st) + ".rom"};
     else if (n == 1) names = {"dsp1b.rom", "dsp1.rom"};
     else names = {"dsp" + std::to_string(n) + ".rom"};
     std::vector<u8> fw;
@@ -124,8 +128,9 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
       }
     }
     if (fw.empty()) {
-      error = std::string(probe_cx4 ? "this game needs the CX4 chip's data ROM: put cx4.rom (3 KiB)"
-                                    : "this game needs the DSP-" + std::to_string(n) + " chip's firmware: put " + names[0] + " (8 KiB)") +
+      error = std::string(probe_cx4  ? "this game needs the CX4 chip's data ROM: put cx4.rom (3 KiB)"
+                          : probe_st ? "this game needs the ST0" + std::to_string(probe_st) + " chip's firmware: put " + names[0] + " (52 KiB)"
+                                     : "this game needs the DSP-" + std::to_string(n) + " chip's firmware: put " + names[0] + " (8 KiB)") +
               " in " +
               (firmware_dir_.empty() ? std::string("the firmware folder") : firmware_dir_);
       return false;
@@ -239,6 +244,9 @@ std::vector<MemoryRegion> SnesConsole::memory_regions() {
   auto& sram = snes_->cartridge().sram();
   if (Spc7110* chip = snes_->spc7110(); chip && chip->has_rtc())  // (Far East of Eden Zero's clock)
     out.push_back({"rtc", "Real-time clock", chip->rtc().file(), EpsonRtc::kFileSize, true, "rtc", false, 0});
+  if (Upd7725* dsp = snes_->dsp_chip(); dsp && dsp->is_upd96050())  // (the ST010/ST011's own RAM: battery-backed)
+    out.push_back({"dsp_ram", "DSP data RAM (battery)", dsp->data_ram_bytes(), Upd7725::kDataRamBytes, true,
+                   sram.empty() ? "srm" : "dsp", true, 0x680000});
   if (!sram.empty()) {
     const bool battery = has_battery(snes_->cartridge());
     out.push_back({"sram", battery ? "Cartridge RAM (battery)" : "Cartridge RAM", sram.data(), sram.size(), battery,

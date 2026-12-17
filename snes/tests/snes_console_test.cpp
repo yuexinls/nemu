@@ -106,9 +106,9 @@ int main(int, char**) {
     CHECK(!load(c, program(0x03).rom, error));  // DSP
     CHECK(error.find("DSP") != std::string::npos);
     RomBuilder st = program(0xF3);
-    st.rom[0x7FBF] = 0x01;  // ($FFBF: ST010/ST011)
+    st.rom[0x7FBF] = 0x02;  // ($FFBF: ST018, not run)
     CHECK(!load(c, st.rom, error));
-    CHECK(error.find("ST010") != std::string::npos);
+    CHECK(error.find("ST018") != std::string::npos);
     RomBuilder cx4 = program(0xF3);
     cx4.rom[0x7FBF] = 0x10;  // ($FFBF: CX4) without cx4.rom in the firmware folder: named
     CHECK(!load(c, cx4.rom, error));

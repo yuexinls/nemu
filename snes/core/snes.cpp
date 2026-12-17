@@ -41,6 +41,19 @@ bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> r
     else if (big) nec_map_ = {0x60, 0x6F, 0x0000, 0x7FFF, 0x4000};
     else nec_map_ = {0x20, 0x3F, 0x8000, 0xFFFF, 0x4000};
   }
+  if (cart_.st01x()) {  // a uPD96050: ST010 at 11 MHz, ST011 at 15 MHz
+    const int n = cart_.st_number();
+    if (dsp_firmware_.empty()) {
+      error = "this game needs the ST0" + std::to_string(n) + " chip's firmware";
+      return false;
+    }
+    nec_ = std::make_unique<Upd7725>();
+    if (!nec_->load_firmware(dsp_firmware_, error, true, n == 11 ? 15'000'000 : 11'000'000)) {
+      nec_.reset();
+      return false;
+    }
+    nec_map_ = {0x60, 0x67, 0x0000, 0x3FFF, 0x0001};
+  }
   region_ = region.value_or(cart_.region());
   power();
   return true;
@@ -137,6 +150,10 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
     return sa1_->snes_read(addr, v) ? v : open_bus;
   }
   bool sr;
+  if (nec_ && nec_ram_at(addr)) {
+    sync_nec();
+    return nec_->read_dp(u16(addr & 0xFFF));
+  }
   if (nec_ && nec_at(addr, sr)) {
     sync_nec();
     return sr ? nec_->read_sr() : nec_->read_dr();
@@ -239,6 +256,11 @@ void Snes::write_a(u32 addr, u8 data) {
   }
   if (sdd1_ && !(bank & 0x40) && sdd1_->io_write(u16(a), data)) return;
   bool sr;
+  if (nec_ && nec_ram_at(addr)) {
+    sync_nec();
+    nec_->write_dp(u16(addr & 0xFFF), data);
+    return;
+  }
   if (nec_ && nec_at(addr, sr)) {
     sync_nec();
     if (!sr) nec_->write_dr(data);
