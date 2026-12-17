@@ -19,6 +19,7 @@
 #include "snes/core/gsu.h"
 #include "snes/core/sa1.h"
 #include "snes/core/sdd1.h"
+#include "snes/core/spc7110.h"
 #include "snes/core/upd7725.h"
 #include "snes/core/ppu.h"
 
@@ -71,6 +72,7 @@ class Snes {
     if (gsu_) sync_gsu();
     if (nec_) sync_nec();
     if (sa1_) sync_sa1();
+    if (spc7110_ && spc7110_->has_rtc()) spc7110_->advance(cpu_.clock(), region_ == Region::Pal);
   }
 
   Cpu& cpu() { return cpu_; }
@@ -81,6 +83,7 @@ class Snes {
   Upd7725* dsp_chip() { return nec_.get(); }  // (a DSP-1..4 cartridge's)
   Sa1* sa1() { return sa1_.get(); }  // (an SA-1 cartridge's)
   Sdd1* sdd1() { return sdd1_.get(); }  // (an S-DD1 cartridge's)
+  Spc7110* spc7110() { return spc7110_.get(); }  // (an SPC7110 cartridge's)
   // The firmware for a DSP cartridge (its program and data ROMs), before load().
   void set_dsp_firmware(std::vector<u8> data) { dsp_firmware_ = std::move(data); }
   std::array<u8, 0x20000>& wram() { return wram_; }
@@ -130,6 +133,7 @@ class Snes {
   std::unique_ptr<Upd7725> nec_;
   std::unique_ptr<Sa1> sa1_;
   std::unique_ptr<Sdd1> sdd1_;
+  std::unique_ptr<Spc7110> spc7110_;
   NecMap nec_map_;
   std::vector<u8> dsp_firmware_;
   Ppu ppu_;

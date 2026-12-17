@@ -20,7 +20,7 @@ enum class Region : u8 { Ntsc, Pal };
 // by scoring the three places it can be (LoROM $7FC0, HiROM $FFC0, ExHiROM
 // $40FFC0) the way most emulators do. Carts with coprocessors are recognised
 // here; the Snes adds the chips (Super FX, DSP-1..4, SA-1,
-// S-DD1).
+// S-DD1, SPC7110).
 class Cartridge {
  public:
   enum class Map : u8 { LoRom, HiRom, ExHiRom };
@@ -39,6 +39,13 @@ class Cartridge {
   u8 chipset() const { return chipset_; }       // header $FFD6
   bool has_coprocessor() const { return (chipset_ & 0x0F) >= 0x03; }  // (DSP, SuperFX, SA-1, ...)
   bool super_fx() const { return has_coprocessor() && (chipset_ >> 4) == 0x1; }
+  // $FFBF: which custom chip ($Fx chipsets): 0 SPC7110, 1 ST010/011, 2 ST018, $10 CX4.
+  u8 custom_chip() const {
+    const int at = header_ - 1;
+    return at >= 0 && size_t(at) < rom_.size() ? rom_[size_t(at)] : 0xFF;
+  }
+  bool spc7110() const { return has_coprocessor() && (chipset_ >> 4) == 0xF && custom_chip() == 0x00; }
+  bool spc7110_rtc() const { return spc7110() && chipset_ == 0xF9; }
   bool sdd1() const { return has_coprocessor() && (chipset_ >> 4) == 0x4; }
   bool sa1() const { return has_coprocessor() && (chipset_ >> 4) == 0x3; }
   // The uPD7725 DSPs: the header says "DSP"; which one, only the game's title tells.

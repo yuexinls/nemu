@@ -33,7 +33,7 @@ int Cartridge::score_header(u32 offset) const {
   }
   if (u16(checksum + complement) == 0xFFFF) score += 4;
   if (offset == 0x7FB0 && (map_mode == 0x20 || map_mode == 0x22 || map_mode == 0x23)) score += 2;  // ($22: S-DD1, $23: SA-1)
-  if (offset == 0xFFB0 && map_mode == 0x21) score += 2;
+  if (offset == 0xFFB0 && (map_mode == 0x21 || map_mode == 0x2A)) score += 2;  // ($2A: SPC7110)
   if (offset == 0x40FFB0 && map_mode == 0x25) score += 2;
   return std::max(0, score);
 }
@@ -49,6 +49,8 @@ bool Cartridge::load(std::vector<u8> data, std::string& error) {
   if (ex >= 0) ex += 4;  // (a ROM this big is more likely ExHiROM than not)
   // ...except an S-DD1 game (Star Ocean: 6 MB), whose LoROM header says so.
   if (ex >= 0 && lo > 0 && (rom_[0x7FD6] >> 4) == 0x4 && (rom_[0x7FD6] & 0x0F) >= 3 && (rom_[0x7FD5] & ~0x10) == 0x22) ex = -1;
+  // ...and an SPC7110 game (Far East of Eden Zero: 5 MB), HiROM by its header.
+  if (ex >= 0 && hi > 0 && (rom_[0xFFD6] == 0xF5 || rom_[0xFFD6] == 0xF9) && rom_[0xFFBF] == 0x00) ex = -1;
   u32 base = 0x7FB0;
   map_ = Map::LoRom;
   if (hi > lo && hi >= ex) {

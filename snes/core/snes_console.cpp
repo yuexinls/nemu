@@ -6,6 +6,7 @@
 
 #include "snes/core/snes_console.h"
 
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -26,6 +27,24 @@ u32 crc32(const std::vector<u8>& data) {
     for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
   }
   return ~crc;
+}
+
+// The host's local time as seconds since 1970 (for a cartridge's clock: the
+// core itself never reads the host's time).
+s64 local_seconds_now() {
+  const std::time_t now = std::time(nullptr);
+  std::tm lt{};
+#ifdef _WIN32
+  localtime_s(&lt, &now);
+#else
+  localtime_r(&now, &lt);
+#endif
+  // Days from the civil date (Howard Hinnant's algorithm).
+  const s64 y = s64(lt.tm_year) + 1900 - (lt.tm_mon < 2), m = lt.tm_mon + 1, d = lt.tm_mday;
+  const s64 era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+  const s64 doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  const s64 days = era * 146097 + doe - 719468;
+  return days * 86400 + lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec;
 }
 
 // The chip a cartridge needs (header $FFD6, and $FFBF for the custom ones).
@@ -78,7 +97,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
     probe_dsp = probe.dsp_number();
-    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1()) {  // (Super FX: M20; DSP-1-4: M21; SA-1: M22; S-DD1: M23)
+    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() && !probe.spc7110()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }
@@ -110,6 +129,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   if (region_choice_ == 2) region = Region::Pal;
   if (!fresh->load(rom, error, region)) return false;
   snes_ = std::move(fresh);
+  if (snes_->spc7110() && snes_->spc7110()->has_rtc()) snes_->spc7110()->set_time(local_seconds_now());
   rom_hash_ = crc32(snes_->cartridge().rom());
   loaded_ = true;
   resampler_.clear();
