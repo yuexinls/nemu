@@ -20,7 +20,7 @@ enum class Region : u8 { Ntsc, Pal };
 // by scoring the three places it can be (LoROM $7FC0, HiROM $FFC0, ExHiROM
 // $40FFC0) the way most emulators do. Carts with coprocessors are recognised
 // here; the Snes adds the chips (Super FX, DSP-1..4, SA-1,
-// S-DD1, SPC7110, OBC-1).
+// S-DD1, SPC7110, OBC-1, CX4).
 class Cartridge {
  public:
   enum class Map : u8 { LoRom, HiRom, ExHiRom };
@@ -46,6 +46,7 @@ class Cartridge {
   }
   bool spc7110() const { return has_coprocessor() && (chipset_ >> 4) == 0xF && custom_chip() == 0x00; }
   bool spc7110_rtc() const { return spc7110() && chipset_ == 0xF9; }
+  bool cx4() const { return has_coprocessor() && (chipset_ >> 4) == 0xF && custom_chip() == 0x10; }
   bool obc1() const { return has_coprocessor() && (chipset_ >> 4) == 0x2; }
   bool sdd1() const { return has_coprocessor() && (chipset_ >> 4) == 0x4; }
   bool sa1() const { return has_coprocessor() && (chipset_ >> 4) == 0x3; }

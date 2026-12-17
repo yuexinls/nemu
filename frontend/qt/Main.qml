@@ -515,8 +515,7 @@ ApplicationWindow {
         onClosed: window.refocus()
         Label {
             text: qsTr("Nemu - an accuracy-first emulator for Nintendo consoles.\n" +
-                       "Licensed under the Mozilla Public License 2.0.\n\n" +
-                       "Thank you for being part of Nemu! 🩷")
+                       "Licensed under the Mozilla Public License 2.0.")
         }
     }
 }

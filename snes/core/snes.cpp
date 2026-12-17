@@ -13,6 +13,15 @@ bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> r
   gsu_ = cart_.super_fx() ? std::make_unique<Gsu>(cart_.rom(), cart_.sram()) : nullptr;
   nec_.reset();
   spc7110_ = cart_.spc7110() ? std::make_unique<Spc7110>(cart_.rom(), cart_.sram(), cart_.spc7110_rtc()) : nullptr;
+  cx4_.reset();
+  if (cart_.cx4()) {
+    if (dsp_firmware_.size() < 3072) {
+      error = "this game needs the CX4 chip's data ROM (cx4.rom, 3 KiB)";
+      return false;
+    }
+    cx4_ = std::make_unique<Cx4>(cart_.rom(), cart_.sram());
+    cx4_->set_data_rom(dsp_firmware_);
+  }
   obc1_ = cart_.obc1() ? std::make_unique<Obc1>(cart_.sram()) : nullptr;
   sdd1_ = cart_.sdd1() ? std::make_unique<Sdd1>(cart_.rom()) : nullptr;
   sa1_ = cart_.sa1() ? std::make_unique<Sa1>(cart_.rom(), cart_.sram()) : nullptr;
@@ -49,6 +58,7 @@ void Snes::power() {
   if (sdd1_) sdd1_->power();
   if (spc7110_) spc7110_->power();
   if (obc1_) obc1_->power();
+  if (cx4_) cx4_->power();
 }
 
 void Snes::reset() {
@@ -69,6 +79,11 @@ void Snes::reset() {
   if (sdd1_) sdd1_->reset();
   if (spc7110_) spc7110_->reset();
   if (obc1_) obc1_->power();
+  if (cx4_) {
+    sync_cx4();
+    cx4_->reset();
+    cpu_.set_cart_irq(false);
+  }
   if (sa1_) {
     sync_sa1();
     sa1_->reset();
@@ -96,6 +111,16 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
   }
   if (gsu_) return gsu_read(addr, open_bus);
   if (obc1_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) return obc1_->read(u16(a));
+  if (cx4_ && !(bank & 0x40)) {
+    if (a >= 0x6000 && a < 0x8000) {
+      sync_cx4();
+      return cx4_->read(u16(a), open_bus);
+    }
+  }
+  if (cx4_ && (((bank & 0x40) == 0 && a >= 0x8000) || bank >= 0xC0)) {  // ROM, while the CX4 has the bus
+    sync_cx4();
+    if (cx4_->rom_blocked()) return cx4_->blocked_rom_read(addr, open_bus);
+  }
   if (spc7110_) {
     u8 v;
     return spc7110_->read(addr, v) ? v : open_bus;
@@ -198,6 +223,12 @@ void Snes::write_a(u32 addr, u8 data) {
     }
     return;
   }
+  if (cx4_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) {
+    sync_cx4();
+    cx4_->write(u16(a), data);
+    cpu_.set_cart_irq(cx4_->irq());
+    return;
+  }
   if (obc1_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) {
     obc1_->write(u16(a), data);
     return;
@@ -260,6 +291,7 @@ void Snes::serialize(Archive& ar) {
   if (sa1_) sa1_->serialize(ar);
   if (sdd1_) sdd1_->serialize(ar);
   if (obc1_) obc1_->serialize(ar);
+  if (cx4_) cx4_->serialize(ar);
   if (spc7110_) spc7110_->serialize(ar);
 }
 

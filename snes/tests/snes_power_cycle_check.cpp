@@ -12,7 +12,7 @@
 // is the SPC7110 check program (A: run it; power cycle), "backup broken"
 // (B: set it up; power cycle), then its clock-setting screen.
 //
-//   snes_power_cycle_check <rom> --boot FRAMES[:HEX@FROM-TO] ... [--crc XXXXXXXX] [--png out.png]
+//   snes_power_cycle_check <rom> --boot FRAMES[:HEX@FROM-TO] ... [--firmware FILE] [--crc XXXXXXXX] [--png out.png]
 //
 // The clock is given a fixed time (2026-12-17 20:00), two minutes later each boot.
 #include <cstdio>
@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
   }
   std::vector<Boot> boots;
   long long expected = -1;
-  std::string png;
+  std::string png, firmware;
   for (int i = 2; i + 1 < argc; i += 2) {
     if (!std::strcmp(argv[i], "--boot")) {
       Boot b;
@@ -54,16 +54,24 @@ int main(int argc, char** argv) {
       boots.push_back(b);
     } else if (!std::strcmp(argv[i], "--crc")) {
       expected = std::strtoll(argv[i + 1], nullptr, 16);
+    } else if (!std::strcmp(argv[i], "--firmware")) {
+      firmware = argv[i + 1];
     } else if (!std::strcmp(argv[i], "--png")) {
       png = argv[i + 1];
     }
   }
   std::ifstream in(argv[1], std::ios::binary);
   std::vector<u8> rom((std::istreambuf_iterator<char>(in)), {});
+  std::vector<u8> fw;
+  if (!firmware.empty()) {
+    std::ifstream f(firmware, std::ios::binary);
+    fw.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  }
   std::vector<u8> sram, rtc;
   std::unique_ptr<Snes> s;
   for (size_t n = 0; n < boots.size(); ++n) {
     s = std::make_unique<Snes>();
+    if (!fw.empty()) s->set_dsp_firmware(fw);
     std::string error;
     if (rom.empty() || !s->load(rom, error)) {
       std::fprintf(stderr, "%s: %s\n", argv[1], rom.empty() ? "cannot read" : error.c_str());

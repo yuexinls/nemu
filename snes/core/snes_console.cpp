@@ -95,20 +95,24 @@ const SystemInfo& SnesConsole::system() const {
 bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   std::vector<u8> rom(data, data + size);
   int probe_dsp = 0;
+  bool probe_cx4 = false;
   {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
     probe_dsp = probe.dsp_number();
-    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() && !probe.spc7110() && !probe.obc1()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25)
+    probe_cx4 = probe.cx4();
+    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() &&
+        !probe.spc7110() && !probe.obc1() && !probe.cx4()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25, CX4 M26)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }
   }
   auto fresh = std::make_unique<Snes>();
-  if (probe_dsp) {  // the DSP's firmware, from the player's firmware folder
+  if (probe_dsp || probe_cx4) {  // the chip's firmware, from the player's firmware folder
     const int n = probe_dsp;
     std::vector<std::string> names;
-    if (n == 1) names = {"dsp1b.rom", "dsp1.rom"};
+    if (probe_cx4) names = {"cx4.rom"};
+    else if (n == 1) names = {"dsp1b.rom", "dsp1.rom"};
     else names = {"dsp" + std::to_string(n) + ".rom"};
     std::vector<u8> fw;
     for (const std::string& name : names) {
@@ -120,7 +124,9 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
       }
     }
     if (fw.empty()) {
-      error = "this game needs the DSP-" + std::to_string(n) + " chip's firmware: put " + names[0] + " (8 KiB) in " +
+      error = std::string(probe_cx4 ? "this game needs the CX4 chip's data ROM: put cx4.rom (3 KiB)"
+                                    : "this game needs the DSP-" + std::to_string(n) + " chip's firmware: put " + names[0] + " (8 KiB)") +
+              " in " +
               (firmware_dir_.empty() ? std::string("the firmware folder") : firmware_dir_);
       return false;
     }

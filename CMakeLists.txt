@@ -287,6 +287,9 @@ add_test(NAME snes_spc7110_test COMMAND snes_spc7110_test)
 add_executable(snes_obc1_test snes/tests/snes_obc1_test.cpp)
 target_link_libraries(snes_obc1_test PRIVATE snes_core)
 add_test(NAME snes_obc1_test COMMAND snes_obc1_test)
+add_executable(snes_cx4_test snes/tests/snes_cx4_test.cpp)
+target_link_libraries(snes_cx4_test PRIVATE snes_core)
+add_test(NAME snes_cx4_test COMMAND snes_cx4_test)
 # The DSP-1's firmware is the player's (not part of Nemu): put dsp1b.rom in
 # snes/tests/firmware/ (or point NEMU_SNES_FIRMWARE elsewhere) to test the uPD7725 with it.
 set(NEMU_SNES_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/firmware" CACHE PATH "Folder with dsp1b.rom (optional)")
@@ -309,6 +312,12 @@ if(EXISTS "${NEMU_TMZ}")
   # SPC7110 + RTC-4513: the check program (A), backup set-up (B), then the clock-setting screen.
   add_test(NAME snes_game_tengai_makyou_zero COMMAND snes_power_cycle_check "${NEMU_TMZ}"
            --boot 900:0080@30-630 --boot 600:8000@200-260 --boot 2400:1000@1500-1530 --crc 419568E9)  # (its title screen)
+endif()
+set(NEMU_MMX2 "${NEMU_SNES_ROMS}/games/Mega Man X2 (USA).sfc")
+if(EXISTS "${NEMU_MMX2}" AND EXISTS "${NEMU_SNES_FIRMWARE}/cx4.rom")
+  # CX4: its boot self-test, the intro, then the title's wireframe X (the CX4's 3D) in mid-spin.
+  add_test(NAME snes_game_mega_man_x2 COMMAND snes_power_cycle_check "${NEMU_MMX2}"
+           --boot 4700 --firmware "${NEMU_SNES_FIRMWARE}/cx4.rom" --crc 6A354BD0)
 endif()
 # gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
 foreach(rom basic full)

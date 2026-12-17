@@ -105,10 +105,14 @@ int main(int, char**) {
     // A cartridge with a coprocessor is refused, by name.
     CHECK(!load(c, program(0x03).rom, error));  // DSP
     CHECK(error.find("DSP") != std::string::npos);
+    RomBuilder st = program(0xF3);
+    st.rom[0x7FBF] = 0x01;  // ($FFBF: ST010/ST011)
+    CHECK(!load(c, st.rom, error));
+    CHECK(error.find("ST010") != std::string::npos);
     RomBuilder cx4 = program(0xF3);
-    cx4.rom[0x7FBF] = 0x10;  // ($FFBF: CX4)
+    cx4.rom[0x7FBF] = 0x10;  // ($FFBF: CX4) without cx4.rom in the firmware folder: named
     CHECK(!load(c, cx4.rom, error));
-    CHECK(error.find("CX4") != std::string::npos);
+    CHECK(error.find("cx4.rom") != std::string::npos);
     CHECK(c.loaded());
     // The Super FX runs (M20): its cartridge loads, with its game pak RAM as the .srm.
     RomBuilder fx = program(0x15);
