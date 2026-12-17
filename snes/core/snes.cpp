@@ -13,6 +13,7 @@ bool Snes::load(std::vector<u8> rom, std::string& error, std::optional<Region> r
   gsu_ = cart_.super_fx() ? std::make_unique<Gsu>(cart_.rom(), cart_.sram()) : nullptr;
   nec_.reset();
   spc7110_ = cart_.spc7110() ? std::make_unique<Spc7110>(cart_.rom(), cart_.sram(), cart_.spc7110_rtc()) : nullptr;
+  obc1_ = cart_.obc1() ? std::make_unique<Obc1>(cart_.sram()) : nullptr;
   sdd1_ = cart_.sdd1() ? std::make_unique<Sdd1>(cart_.rom()) : nullptr;
   sa1_ = cart_.sa1() ? std::make_unique<Sa1>(cart_.rom(), cart_.sram()) : nullptr;
   if (cart_.nec_dsp()) {
@@ -47,6 +48,7 @@ void Snes::power() {
   if (sa1_) sa1_->power(region_ == Region::Pal);
   if (sdd1_) sdd1_->power();
   if (spc7110_) spc7110_->power();
+  if (obc1_) obc1_->power();
 }
 
 void Snes::reset() {
@@ -66,6 +68,7 @@ void Snes::reset() {
   }
   if (sdd1_) sdd1_->reset();
   if (spc7110_) spc7110_->reset();
+  if (obc1_) obc1_->power();
   if (sa1_) {
     sync_sa1();
     sa1_->reset();
@@ -92,6 +95,7 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
     }
   }
   if (gsu_) return gsu_read(addr, open_bus);
+  if (obc1_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) return obc1_->read(u16(a));
   if (spc7110_) {
     u8 v;
     return spc7110_->read(addr, v) ? v : open_bus;
@@ -194,6 +198,10 @@ void Snes::write_a(u32 addr, u8 data) {
     }
     return;
   }
+  if (obc1_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) {
+    obc1_->write(u16(a), data);
+    return;
+  }
   if (spc7110_) {
     spc7110_->write(addr, data);
     return;
@@ -251,6 +259,7 @@ void Snes::serialize(Archive& ar) {
   if (nec_) nec_->serialize(ar);
   if (sa1_) sa1_->serialize(ar);
   if (sdd1_) sdd1_->serialize(ar);
+  if (obc1_) obc1_->serialize(ar);
   if (spc7110_) spc7110_->serialize(ar);
 }
 

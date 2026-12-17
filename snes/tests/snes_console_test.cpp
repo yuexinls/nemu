@@ -105,8 +105,10 @@ int main(int, char**) {
     // A cartridge with a coprocessor is refused, by name.
     CHECK(!load(c, program(0x03).rom, error));  // DSP
     CHECK(error.find("DSP") != std::string::npos);
-    CHECK(!load(c, program(0x25).rom, error));
-    CHECK(error.find("OBC-1") != std::string::npos);
+    RomBuilder cx4 = program(0xF3);
+    cx4.rom[0x7FBF] = 0x10;  // ($FFBF: CX4)
+    CHECK(!load(c, cx4.rom, error));
+    CHECK(error.find("CX4") != std::string::npos);
     CHECK(c.loaded());
     // The Super FX runs (M20): its cartridge loads, with its game pak RAM as the .srm.
     RomBuilder fx = program(0x15);
@@ -123,6 +125,21 @@ int main(int, char**) {
     CHECK(c.snes().sa1() != nullptr);
     const auto sa_regions = c.memory_regions();
     CHECK(sa_regions.size() == 2 && sa_regions[1].size == 0x2000 && sa_regions[1].persistent);
+    // An SPC7110 with its clock ($F9: RAM, battery, RTC): the RAM is the .srm, the clock the .rtc.
+    RomBuilder sp = program(0xF9);
+    std::vector<u8> big(0x200000, 0);
+    std::copy(sp.rom.begin(), sp.rom.end(), big.begin());
+    big[0x7FD5] = 0x20;
+    big[0x7FD8] = 0x03;
+    big[0x7FBF] = 0x00;
+    CHECK(load(c, big, error));
+    CHECK(c.snes().spc7110() != nullptr);
+    bool srm = false, rtc = false;
+    for (const auto& r : c.memory_regions()) {
+      srm = srm || (r.file_ext == "srm" && r.persistent && r.size == 0x2000);
+      rtc = rtc || (r.file_ext == "rtc" && r.persistent && r.size == 64);
+    }
+    CHECK(srm && rtc);
   }
 
   // --- controllers ---

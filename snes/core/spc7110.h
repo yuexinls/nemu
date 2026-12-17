@@ -9,6 +9,7 @@
 
 #include "common/archive.h"
 #include "common/types.h"
+#include "snes/core/epson_rtc.h"
 
 namespace emu::snes {
 
@@ -29,9 +30,7 @@ namespace emu::snes {
 //   a step, stepping as the mode register says.
 // - The arithmetic unit ($4820-$482F): 16x16 multiply, 32/16 divide, signed
 //   or not; results at once.
-// - The RTC-4513 ($4840-$4842): a BCD clock in sixteen nibble registers,
-//   counting emulated seconds from the time it is given (the console adapter
-//   gives the host's local time at load: the core keeps no host clock).
+// - The RTC-4513 ($4840-$4842): epson_rtc.h.
 //
 // Following bsnes (byuu's rewrite of the decompressor after neviksti's
 // reverse engineering) in behaviour; Nemu's own code. Decompression is
@@ -47,11 +46,11 @@ class Spc7110 {
   bool read(u32 addr, u8& value);
   bool write(u32 addr, u8 data);
 
-  // The RTC: seconds since 1970 as local time (the adapter's choice), and the
-  // emulated time going by (master clocks).
-  void set_time(s64 local_seconds);
-  void advance(u64 master, bool pal);
+  // The RTC-4513 (see epson_rtc.h): its time, emulated time, its .rtc file.
+  void set_time(s64 local_seconds) { rtc_.set_time(local_seconds); }
+  void advance(u64 master, bool pal) { rtc_.advance(master, pal); }
   bool has_rtc() const { return has_rtc_; }
+  EpsonRtc& rtc() { return rtc_; }
 
   void serialize(Archive& ar);
 
@@ -87,13 +86,6 @@ class Spc7110 {
   // arithmetic
   void alu_multiply();
   void alu_divide();
-  // RTC
-  u8 rtc_io_read(u16 addr);
-  void rtc_io_write(u16 addr, u8 data);
-  u8 rtc_read(u8 index);
-  void rtc_write(u8 index, u8 data);
-  void rtc_tick_second();
-
   const std::vector<u8>& rom_;
   std::vector<u8>& ram_;
   bool has_rtc_;
@@ -123,17 +115,8 @@ class Spc7110 {
     u8 r4828 = 0, r4829 = 0, r482a = 0, r482b = 0, r482c = 0, r482d = 0, r482e = 0, r482f = 0;
     // memory control
     u8 r4830 = 0, r4831 = 0, r4832 = 1, r4833 = 2, r4834 = 0;
-    // RTC-4513
-    u8 rtc_select = 0, rtc_state = 0, rtc_mdr = 0, rtc_offset = 0;
-    u8 second = 0, minute = 0, hour = 0, day = 1, month = 1, year = 0, weekday = 0;  // binary
-    bool meridian = false, atime = true;  // (atime: 24-hour)
-    bool hold = false, calendar = true, pause = false, stop = false, test = false;
-    bool irqmask = false, irqduty = false, irqflag = false, roundseconds = false;
-    u8 irqperiod = 0;
-    u8 dayram = 0, monthram = 0, resync = 0;
-    u64 rtc_clock = 0;  // master clocks into the current second
-    u64 last_master = 0;
   } s_;
+  EpsonRtc rtc_;
 };
 
 }  // namespace emu::snes

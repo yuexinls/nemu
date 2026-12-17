@@ -75,6 +75,7 @@ bool Cartridge::load(std::vector<u8> data, std::string& error) {
   // instead (32 KiB: 5); boards had at least 32 KiB.
   if ((chipset_ >> 4) == 0x1) ram_size = h[0x0D] >= 5 && h[0x0D] <= 7 ? h[0x0D] : 5;
   sram_.assign(ram_size > 0 && ram_size <= 9 ? size_t(1024) << ram_size : 0, 0xFF);
+  if ((chipset_ >> 4) == 0x2 && (chipset_ & 0x0F) >= 3 && sram_.size() < 0x2000) sram_.assign(0x2000, 0xFF);  // (the OBC-1's 8 KiB)
   const u8 country = h[0x29];
   region_ = (country >= 0x02 && country <= 0x0C) ? Region::Pal : Region::Ntsc;
   return true;

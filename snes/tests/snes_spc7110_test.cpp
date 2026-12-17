@@ -271,55 +271,96 @@ int main(int, char**) {
     // 2026-12-17 19:59:58, a Thursday.
     const s64 t = (20804LL) * 86400 + 19 * 3600 + 59 * 60 + 58;
     g.s->spc7110()->set_time(t);
-    auto rtc_read_all = [&]() {
+    auto read_all = [](Board& b) {
       std::vector<u8> v;
-      g.w(0x4840, 0x01);
-      g.w(0x4841, 0x03);  // read
-      g.w(0x4841, 0x00);  // from register 0
-      for (int i = 0; i < 16; ++i) v.push_back(g.r(0x4841));
-      g.w(0x4840, 0x00);
+      b.w(0x4840, 0x01);
+      b.w(0x4841, 0x0C);  // read
+      b.w(0x4841, 0x00);  // from register 0
+      for (int i = 0; i < 16; ++i) v.push_back(b.r(0x4841));
+      b.w(0x4840, 0x00);
       return v;
     };
+    auto write = [](Board& b, int from, std::vector<u8> nibbles) {
+      b.w(0x4840, 0x01);
+      b.w(0x4841, 0x03);  // write
+      b.w(0x4841, u8(from));
+      for (u8 n : nibbles) b.w(0x4841, n);
+      b.w(0x4840, 0x00);
+    };
     CHECK(g.r(0x4842) == 0x80);
-    auto v = rtc_read_all();
-    CHECK(v[0] == 8 && v[1] == 5);   // 58 s
-    CHECK(v[2] == 9 && v[3] == 5);   // 59 min
-    CHECK(v[4] == 9 && v[5] == 1);   // 19 h
-    CHECK(v[6] == 7 && v[7] == 1);   // the 17th
-    CHECK(v[8] == 2 && v[9] == 1);   // December
-    CHECK(v[10] == 6 && v[11] == 2); // (20)26
-    CHECK(v[12] == 4);               // Thursday
+    auto v = read_all(g);
+    CHECK(v[0] == 8 && v[1] == 5);    // 58 s (battery fine)
+    CHECK(v[2] == 9 && v[3] == 5);    // 59 min
+    CHECK(v[4] == 9 && v[5] == 1);    // 19 h
+    CHECK(v[6] == 7 && v[7] == 1);    // the 17th
+    CHECK(v[8] == 2 && v[9] == 1);    // December
+    CHECK(v[10] == 6 && v[11] == 2);  // (20)26
+    CHECK(v[12] == 4);                // Thursday
+    CHECK(v[15] == 4);                // F: 24-hour
     // Three seconds of emulated time: 20:00:01.
     for (int f = 0; f < 181; ++f) g.s->run_frame();
-    v = rtc_read_all();
+    v = read_all(g);
     CHECK(v[0] == 1 && v[1] == 0 && v[2] == 0 && v[3] == 0 && v[4] == 0 && v[5] == 2);
-    // Writing a time: 23:59:59 on 2027-02-28, then two seconds: March 1st.
-    g.w(0x4840, 0x01);
-    g.w(0x4841, 0x0C);  // write
-    g.w(0x4841, 0x00);
-    const u8 nib[13] = {9, 5, 9, 5, 3, 2, 8, 2, 2, 0, 7, 2, 0};
-    for (u8 n : nib) g.w(0x4841, n);
-    g.w(0x4840, 0x00);
+    // A new time: 23:59:59 on (20)27-02-28, a Sunday; two seconds: March 1st, Monday.
+    write(g, 0, {9, 5, 9, 5, 3, 2, 8, 2, 2, 0, 7, 2, 0});
     for (int f = 0; f < 121; ++f) g.s->run_frame();
-    v = rtc_read_all();
-    CHECK(v[4] == 0 && v[5] == 0 && v[6] == 1 && v[7] == 0 && v[8] == 3 && v[9] == 0);
-    CHECK(v[12] == 1);  // (the weekday counted on)
-    // 12-hour mode (register F bit 2 clear): 15:00 reads as 3 PM.
-    g.w(0x4840, 0x01);
-    g.w(0x4841, 0x0C);
-    g.w(0x4841, 0x04);
-    g.w(0x4841, 0x05);  // hour 15 (24-hour)
-    g.w(0x4841, 0x01);
-    g.w(0x4840, 0x00);
-    g.w(0x4840, 0x01);
-    g.w(0x4841, 0x0C);
-    g.w(0x4841, 0x0F);
-    g.w(0x4841, 0x00);  // F: 12-hour
-    g.w(0x4840, 0x00);
-    v = rtc_read_all();
-    CHECK(v[4] == 3 && (v[5] & 3) == 0 && (v[5] & 4) != 0);
+    v = read_all(g);
+    CHECK(v[4] == 0 && v[5] == 0 && v[6] == 1 && v[7] == 0 && v[8] == 3 && v[9] == 0 && v[12] == 1);
+    // 2028 is a leap year: 02-28 -> 02-29.
+    write(g, 0, {9, 5, 9, 5, 3, 2, 8, 2, 2, 0, 8, 2});
+    for (int f = 0; f < 121; ++f) g.s->run_frame();
+    v = read_all(g);
+    CHECK(v[6] == 9 && v[7] == 2 && v[8] == 2);
+    // The digits are kept as written: patterns read back as they went in.
+    write(g, 6, {0x0A, 0x02 | 0x04});  // day digit $A, day-high 2 with its spare bit
+    write(g, 10, {0x0F, 0x0A});
+    v = read_all(g);
+    CHECK(v[6] == 0x0A && v[7] == 0x06 && v[10] == 0x0F && v[11] == 0x0A);
+    // The 12-hour clock: 11:59:59 PM -> 12:00:00 AM and the next day.
+    write(g, 0, {9, 5, 9, 5});
+    write(g, 15, {0x00});  // F: 12-hour
+    write(g, 4, {1, 1 | 4, 5, 1, 1, 0, 6, 2});  // 11 PM, the 15th of January (20)26
+    for (int f = 0; f < 61; ++f) g.s->run_frame();
+    v = read_all(g);
+    CHECK(v[4] == 2 && v[5] == 1);  // 12 AM (meridian clear)
+    CHECK(v[6] == 6 && v[7] == 1);  // the 16th
+    // Hold: seconds wait until it is released.
+    write(g, 15, {0x04});
+    write(g, 0, {0, 0});
+    write(g, 13, {0x03});  // hold, calendar
+    for (int f = 0; f < 70; ++f) g.s->run_frame();
+    CHECK(g.s->spc7110()->rtc().peek(0) == 0);
+    write(g, 13, {0x02});
+    CHECK(g.s->spc7110()->rtc().peek(0) == 1);
+    // Stop: no counting.
+    write(g, 15, {0x06});
+    for (int f = 0; f < 70; ++f) g.s->run_frame();
+    CHECK(g.s->spc7110()->rtc().peek(0) == 1);
+    write(g, 15, {0x04});
     // Without its chip select, nothing.
     CHECK(g.r(0x4841) == 0);
+
+    // The .rtc file: the clock goes on while Nemu is closed.
+    write(g, 0, {0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 7, 2, 5});  // 10:00:00 on (20)27-01-01, a Friday
+    write(g, 1, {0x08});                                     // (and the battery flag, which is kept)
+    const std::vector<u8> file(g.s->spc7110()->rtc().file(), g.s->spc7110()->rtc().file() + EpsonRtc::kFileSize);
+    CHECK(file[0] == 'N' && file[3] == 'C' && file[4] == 2);
+    s64 saved = 0;
+    for (int i = 0; i < 8; ++i) saved |= s64(file[40 + i]) << (8 * i);
+    Board h(0x200000, true);
+    h.load();
+    h.s->spc7110()->set_time(saved + 2 * 86400 + 3600 + 5);  // two days, an hour and 5 s later
+    std::copy(file.begin(), file.end(), h.s->spc7110()->rtc().file());  // (as the frontend does)
+    auto u = read_all(h);
+    CHECK(u[0] == 5 && u[1] == 8);  // 5 s; the battery flag kept
+    CHECK(u[4] == 1 && u[5] == 1);  // 11 h
+    CHECK(u[6] == 3 && u[7] == 0 && u[8] == 1 && u[9] == 0 && u[10] == 7 && u[11] == 2);  // 2027-01-03
+    CHECK(u[12] == 0);              // Sunday
+    // Without a file: a new clock at the time given, battery fine.
+    Board k(0x200000, true);
+    k.load();
+    k.s->spc7110()->set_time(t);
+    CHECK(k.s->spc7110()->rtc().peek(1) == 5);
   }
 
   return test_exit_code("snes_spc7110_test");

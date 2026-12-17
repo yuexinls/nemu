@@ -74,8 +74,10 @@ std::string coprocessor_name(const Cartridge& c) {
 }
 
 bool has_battery(const Cartridge& c) {
-  const int kind = c.chipset() & 0x0F;  // 2: ROM+RAM+battery; 5, 6: with a coprocessor
-  return kind == 0x02 || kind == 0x05 || kind == 0x06;
+  // 2: ROM+RAM+battery; 5, 6: with a coprocessor; 9, A: also a clock
+  // (Far East of Eden Zero's SPC7110 + RTC is $F9).
+  const int kind = c.chipset() & 0x0F;
+  return kind == 0x02 || kind == 0x05 || kind == 0x06 || kind == 0x09 || kind == 0x0A;
 }
 
 }  // namespace
@@ -97,7 +99,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
     Cartridge probe;  // (look before replacing the running game)
     if (!probe.load(rom, error)) return false;
     probe_dsp = probe.dsp_number();
-    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() && !probe.spc7110()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24)
+    if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() && !probe.spc7110() && !probe.obc1()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25)
       error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
       return false;
     }
@@ -229,6 +231,8 @@ std::vector<MemoryRegion> SnesConsole::memory_regions() {
   if (!loaded_) return out;
   out.push_back({"wram", "Work RAM", snes_->wram().data(), snes_->wram().size(), false, "", true, 0x7E0000});
   auto& sram = snes_->cartridge().sram();
+  if (Spc7110* chip = snes_->spc7110(); chip && chip->has_rtc())  // (Far East of Eden Zero's clock)
+    out.push_back({"rtc", "Real-time clock", chip->rtc().file(), EpsonRtc::kFileSize, true, "rtc", false, 0});
   if (!sram.empty()) {
     const bool battery = has_battery(snes_->cartridge());
     out.push_back({"sram", battery ? "Cartridge RAM (battery)" : "Cartridge RAM", sram.data(), sram.size(), battery,

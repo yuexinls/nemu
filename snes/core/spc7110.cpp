@@ -9,24 +9,11 @@
 namespace emu::snes {
 
 void Spc7110::power() {
-  const State keep = s_;  // (the RTC's time survives)
   s_ = State{};
-  s_.second = keep.second;
-  s_.minute = keep.minute;
-  s_.hour = keep.hour;
-  s_.day = keep.day;
-  s_.month = keep.month;
-  s_.year = keep.year;
-  s_.weekday = keep.weekday;
-  s_.rtc_clock = keep.rtc_clock;
-  s_.last_master = 0;
+  rtc_.power();
 }
 
-void Spc7110::reset() {
-  const u64 last = s_.last_master;
-  power();
-  s_.last_master = last;
-}
+void Spc7110::reset() { power(); }
 
 // --- memory ------------------------------------------------------------------
 
@@ -63,7 +50,7 @@ bool Spc7110::read(u32 addr, u8& value) {
     }
     if (a >= 0x4840 && a < 0x4843) {
       if (!has_rtc_) return false;
-      value = rtc_io_read(u16(a));
+      value = rtc_.io_read(u16(a));
       return true;
     }
     if (a >= 0x6000 && a < 0x8000) {
@@ -97,7 +84,7 @@ bool Spc7110::write(u32 addr, u8 data) {
   }
   if (a >= 0x4840 && a < 0x4843) {
     if (!has_rtc_) return false;
-    rtc_io_write(u16(a), data);
+    rtc_.io_write(u16(a), data);
     return true;
   }
   if (a >= 0x6000 && a < 0x8000) {
@@ -491,207 +478,9 @@ void Spc7110::alu_divide() {
   s_.r482f &= 0x7F;
 }
 
-// --- the RTC-4513 ----------------------------------------------------------------
-
-namespace {
-enum RtcState : u8 { kMode, kSeek, kRead, kWrite };
-
-int days_in_month(int month, int year) {
-  static constexpr int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (month == 2 && year % 4 == 0) return 29;
-  return kDays[(month - 1) % 12];
+void Spc7110::serialize(Archive& ar) {
+  ar.io(s_);
+  if (has_rtc_) rtc_.serialize(ar);
 }
-}  // namespace
-
-void Spc7110::set_time(s64 t) {
-  s64 days = t / 86400, secs = t % 86400;
-  if (secs < 0) {
-    secs += 86400;
-    --days;
-  }
-  s_.second = u8(secs % 60);
-  s_.minute = u8(secs / 60 % 60);
-  s_.hour = u8(secs / 3600);
-  s_.weekday = u8(((days % 7) + 11) % 7);  // 1970-01-01 was a Thursday (4)
-  // Civil date from days since 1970 (Howard Hinnant's algorithm).
-  const s64 z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
-  const s64 doe = z - era * 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  const s64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-  const s64 d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
-  const s64 y = yoe + era * 400 + (m <= 2);
-  s_.day = u8(d);
-  s_.month = u8(m);
-  s_.year = u8(y % 100);
-  s_.rtc_clock = 0;
-}
-
-void Spc7110::advance(u64 master, bool pal) {
-  const u64 rate = pal ? 21281370 : 21477272;
-  if (master < s_.last_master) s_.last_master = master;
-  s_.rtc_clock += master - s_.last_master;
-  s_.last_master = master;
-  while (s_.rtc_clock >= rate) {
-    s_.rtc_clock -= rate;
-    if (!s_.hold && !s_.pause && !s_.stop) rtc_tick_second();
-  }
-}
-
-void Spc7110::rtc_tick_second() {
-  if (++s_.second < 60) return;
-  s_.second = 0;
-  if (++s_.minute < 60) return;
-  s_.minute = 0;
-  if (++s_.hour < 24) return;
-  s_.hour = 0;
-  s_.weekday = u8((s_.weekday + 1) % 7);
-  if (!s_.calendar) return;
-  if (++s_.day <= days_in_month(s_.month, s_.year)) return;
-  s_.day = 1;
-  if (++s_.month <= 12) return;
-  s_.month = 1;
-  s_.year = u8((s_.year + 1) % 100);
-}
-
-u8 Spc7110::rtc_io_read(u16 addr) {
-  switch (addr) {
-    case 0x4840: return s_.rtc_select;
-    case 0x4841:
-      if (s_.rtc_select != 1) return 0;
-      if (s_.rtc_state == kWrite) return s_.rtc_mdr;
-      if (s_.rtc_state != kRead) return 0;
-      return rtc_read(s_.rtc_offset++ & 15);
-    default: return 0x80;  // $4842: ready (always, here)
-  }
-}
-
-void Spc7110::rtc_io_write(u16 addr, u8 data) {
-  data &= 15;
-  if (addr == 0x4840) {
-    s_.rtc_select = data;
-    if (data != 1) {
-      s_.rtc_state = kMode;
-      s_.rtc_offset = 0;
-    }
-    return;
-  }
-  if (addr != 0x4841 || s_.rtc_select != 1) return;
-  switch (s_.rtc_state) {
-    case kMode:
-      if (data != 0x03 && data != 0x0C) return;
-      s_.rtc_state = kSeek;
-      s_.rtc_mdr = data;
-      break;
-    case kSeek:
-      s_.rtc_state = s_.rtc_mdr == 0x03 ? kRead : kWrite;
-      s_.rtc_offset = data;
-      s_.rtc_mdr = data;
-      break;
-    case kWrite:
-      rtc_write(s_.rtc_offset++ & 15, data);
-      s_.rtc_mdr = data;
-      break;
-    default: break;
-  }
-}
-
-// Sixteen BCD nibbles: seconds, minutes, hours, day, month, year (low, high),
-// weekday, then the control registers D, E, F.
-u8 Spc7110::rtc_read(u8 i) {
-  u8 hour = s_.hour;
-  bool pm = false;
-  if (!s_.atime) {
-    pm = hour >= 12;
-    hour %= 12;
-  }
-  switch (i) {
-    case 0: return s_.second % 10;
-    case 1: return u8(s_.second / 10);
-    case 2: return s_.minute % 10;
-    case 3: return u8(s_.minute / 10 | s_.resync << 3);
-    case 4: return hour % 10;
-    case 5: return u8(hour / 10 | (s_.atime ? 0 : pm) << 2 | s_.resync << 3);
-    case 6: return s_.day % 10;
-    case 7: return u8(s_.day / 10 | s_.dayram << 2 | s_.resync << 3);
-    case 8: return s_.month % 10;
-    case 9: return u8(s_.month / 10 | s_.monthram << 1 | s_.resync << 3);
-    case 10: return s_.year % 10;
-    case 11: return u8(s_.year / 10);
-    case 12: return u8(s_.weekday | s_.resync << 3);
-    case 13: {
-      const bool flag = s_.irqflag && !s_.irqmask;
-      s_.irqflag = false;
-      return u8(s_.hold | s_.calendar << 1 | flag << 2 | s_.roundseconds << 3);
-    }
-    case 14: return u8(s_.irqmask | s_.irqduty << 1 | s_.irqperiod << 2);
-    default: return u8(s_.pause | s_.stop << 1 | s_.atime << 2 | s_.test << 3);
-  }
-}
-
-void Spc7110::rtc_write(u8 i, u8 d) {
-  auto set_lo = [](u8& v, u8 n) { v = u8(v / 10 * 10 + (n < 10 ? n : 9)); };
-  auto set_hi = [](u8& v, u8 n) { v = u8(n * 10 + v % 10); };
-  switch (i) {
-    case 0: set_lo(s_.second, d); break;
-    case 1: set_hi(s_.second, d & 7); break;
-    case 2: set_lo(s_.minute, d); break;
-    case 3: set_hi(s_.minute, d & 7); break;
-    case 4:
-    case 5: {
-      u8 h12 = s_.atime ? s_.hour : u8(s_.hour % 12);
-      bool pm = s_.hour >= 12;
-      if (i == 4) set_lo(h12, d);
-      else {
-        set_hi(h12, s_.atime ? (d & 3) : (d & 1));
-        if (!s_.atime) pm = d & 4;
-      }
-      s_.hour = u8(s_.atime ? h12 % 24 : h12 % 12 + (pm ? 12 : 0));
-      break;
-    }
-    case 6: set_lo(s_.day, d); break;
-    case 7:
-      set_hi(s_.day, d & 3);
-      s_.dayram = (d >> 2) & 1;
-      break;
-    case 8: set_lo(s_.month, d); break;
-    case 9:
-      set_hi(s_.month, d & 1);
-      s_.monthram = (d >> 1) & 3;
-      break;
-    case 10: set_lo(s_.year, d); break;
-    case 11: set_hi(s_.year, d); break;
-    case 12: s_.weekday = d & 7; break;
-    case 13:
-      s_.hold = d & 1;
-      s_.calendar = d & 2;
-      s_.roundseconds = d & 8;
-      if (s_.roundseconds) {
-        if (s_.second >= 30) {
-          s_.second = 59;
-          rtc_tick_second();
-        } else {
-          s_.second = 0;
-        }
-        s_.roundseconds = false;
-      }
-      break;
-    case 14:
-      s_.irqmask = d & 1;
-      s_.irqduty = d & 2;
-      s_.irqperiod = (d >> 2) & 3;
-      break;
-    default:
-      s_.pause = d & 1;
-      s_.stop = d & 2;
-      s_.atime = d & 4;
-      s_.test = d & 8;
-      if (s_.pause) {
-        s_.second = 0;
-        s_.rtc_clock = 0;
-      }
-      break;
-  }
-}
-
-void Spc7110::serialize(Archive& ar) { ar.io(s_); }
 
 }  // namespace emu::snes

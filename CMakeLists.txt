@@ -267,6 +267,8 @@ target_link_libraries(snes_system_test PRIVATE snes_core)
 add_test(NAME snes_system_test COMMAND snes_system_test)
 add_executable(snes_frame_check snes/tests/snes_frame_check.cpp)
 target_link_libraries(snes_frame_check PRIVATE snes_core frontend_lib)
+add_executable(snes_power_cycle_check snes/tests/snes_power_cycle_check.cpp)
+target_link_libraries(snes_power_cycle_check PRIVATE snes_core frontend_lib)
 add_executable(snes_console_test snes/tests/snes_console_test.cpp)
 target_link_libraries(snes_console_test PRIVATE snes_core frontend_lib)
 add_test(NAME snes_console_test COMMAND snes_console_test)
@@ -282,6 +284,9 @@ add_test(NAME snes_sdd1_test COMMAND snes_sdd1_test)
 add_executable(snes_spc7110_test snes/tests/snes_spc7110_test.cpp)
 target_link_libraries(snes_spc7110_test PRIVATE snes_core)
 add_test(NAME snes_spc7110_test COMMAND snes_spc7110_test)
+add_executable(snes_obc1_test snes/tests/snes_obc1_test.cpp)
+target_link_libraries(snes_obc1_test PRIVATE snes_core)
+add_test(NAME snes_obc1_test COMMAND snes_obc1_test)
 # The DSP-1's firmware is the player's (not part of Nemu): put dsp1b.rom in
 # snes/tests/firmware/ (or point NEMU_SNES_FIRMWARE elsewhere) to test the uPD7725 with it.
 set(NEMU_SNES_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/firmware" CACHE PATH "Folder with dsp1b.rom (optional)")
@@ -298,6 +303,13 @@ add_test(NAME snes_ppu_test COMMAND snes_ppu_test)
 add_executable(snes_text_runner snes/tests/snes_text_runner.cpp)
 target_link_libraries(snes_text_runner PRIVATE snes_core)
 set(NEMU_SNES_ROMS ${CMAKE_CURRENT_SOURCE_DIR}/snes/tests/roms CACHE PATH "Folder with the SNES test ROM folders")
+# The user's own games, when present in snes/tests/roms/games (never part of Nemu).
+set(NEMU_TMZ "${NEMU_SNES_ROMS}/games/Tengai Makyou Zero (Japan).sfc")
+if(EXISTS "${NEMU_TMZ}")
+  # SPC7110 + RTC-4513: the check program (A), backup set-up (B), then the clock-setting screen.
+  add_test(NAME snes_game_tengai_makyou_zero COMMAND snes_power_cycle_check "${NEMU_TMZ}"
+           --boot 900:0080@30-630 --boot 600:8000@200-260 --boot 2400:1000@1500-1530 --crc 419568E9)  # (its title screen)
+endif()
 # gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
 foreach(rom basic full)
   if(EXISTS ${NEMU_SNES_ROMS}/cputest/cputest-${rom}.sfc)
