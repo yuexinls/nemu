@@ -61,9 +61,11 @@ class Sdd1 {
   struct State {
     u8 r4800 = 0, r4801 = 0;
     u8 r4804 = 0, r4805 = 1, r4806 = 2, r4807 = 3;
+    u8 pad0[2] = {};  // (explicit gaps: no padding in a save state, see Archive::io)
     u32 dma_addr[8] = {};
     u16 dma_size[8] = {};
     bool dma_ready = false;
+    u8 pad1[3] = {};
     // Input manager
     u32 in_offset = 0;
     u8 bit_count = 0;
@@ -75,9 +77,11 @@ class Sdd1 {
     u8 mps[32] = {};
     // Context model
     u8 bitplanes_info = 0, context_bits_info = 0, bit_number = 0, current_bitplane = 0;
+    u8 pad2 = 0;
     u16 previous_bits[8] = {};
     // Output logic
     u8 r0 = 0, r1 = 0, r2 = 0;
+    u8 pad3[3] = {};
   } s_;
 };
 

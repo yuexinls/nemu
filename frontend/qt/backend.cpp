@@ -257,7 +257,10 @@ void Backend::setAchievements(Achievements* achievements) {
   connect(achievements, &Achievements::progressChanged, this, keep);
   connect(achievements, &Achievements::gameChanged, this, keep);
   // (Set once, before any game: the emulation thread calls it after every frame.)
-  session_.each_frame = [a = achievements](Console& c) { a->doFrame(c); };
+  // A replay is not the player playing: no unlocks from it.
+  session_.each_frame = [a = achievements, s = &session_](Console& c) {
+    if (s->movie_mode() != Session::MovieMode::Playing) a->doFrame(c);
+  };
 }
 
 void Backend::reset() {
@@ -301,6 +304,50 @@ void Backend::applyCheats() {
   if (count != active_cheats_ || count > 0) {
     active_cheats_ = count;
     emit cheatsApplied();
+  }
+}
+
+// ---- input recordings ----------------------------------------------------------
+
+QUrl Backend::recordingsFolder() const {
+  return hasGame() ? QUrl::fromLocalFile(QString::fromStdString(session_.recordings_dir())) : QUrl();
+}
+
+void Backend::recordMovie() {
+  if (!hasGame()) return;
+  if (session_.record_movie(session_.next_recording_path()) && achievements_) achievements_->reset();  // (a power-on)
+  updateMovie();
+}
+
+void Backend::playMovie(const QUrl& file) {
+  if (!hasGame()) return;
+  if (session_.play_movie(file.isLocalFile() ? file.toLocalFile().toStdString() : file.toString().toStdString()) &&
+      achievements_)
+    achievements_->reset();
+  updateMovie();
+}
+
+void Backend::stopMovie() {
+  session_.stop_movie();
+  updateMovie();
+}
+
+void Backend::updateMovie() {
+  const int mode = static_cast<int>(session_.movie_mode());
+  if (mode != movie_mode_) {
+    movie_mode_ = mode;
+    emit movieChanged();
+  }
+  QString time, length;
+  if (hasGame()) {
+    time = QString::fromStdString(session_.run_time());
+    if (mode == static_cast<int>(Session::MovieMode::Playing))
+      length = QString::fromStdString(Movie::format_time(session_.movie_length(), session_.frame_rate()));
+  }
+  if (time != run_time_ || length != movie_length_) {
+    run_time_ = time;
+    movie_length_ = length;
+    emit runTimeChanged();
   }
 }
 
@@ -578,6 +625,7 @@ void Backend::key(Key k, bool down) {
 }
 
 void Backend::poll() {
+  updateMovie();
   if (pads_) {
     pads_->poll(pad_events_);
     for (; !pad_events_.empty(); pad_events_.pop_front()) padEvent(pad_events_.front());

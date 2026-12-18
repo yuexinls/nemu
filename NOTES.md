@@ -1108,6 +1108,38 @@ the file) so runs can be verified; frame counters/timing (emulated frames x
 the console's exact rate) alongside real time. Keep cores deterministic and
 replay-safe in every milestone.
 
+### The groundwork (v0.5.0, built)
+- **Input recordings** (`frontend/movie.*`, `Session::record_movie/play_movie/stop_movie`):
+  a `.nkr` file holds the game's CRC-32 and size (after mods), the core options,
+  the plugged devices, the cartridge clock's start, Nukora's version, the input of
+  every frame (runs of identical frames stored once) with resets as flags, and a
+  checksum of the whole save state every 600 frames (10 s). Recording and replay
+  both restart the game from power-on: battery saves are not read or written
+  (the player's own saves stay untouched), and the cartridge clock (SPC7110's
+  RTC-4513) starts at `kMovieClock`, 2000-01-01 12:00:00, through
+  `Console::set_clock_time`. Save states and cheats are refused while one runs;
+  a reset during a recording is recorded; fast-forward and pause are fine
+  (frames are frames). A replay compares each checkpoint, names the first
+  10-second stretch that drifted, and gives a verdict at the end; achievements
+  are not run during a replay. The input reaches the console through
+  `EmulationThread::set_frame_input`, a hook called before every frame, so
+  recording works at any fast-forward step size.
+- **The run's timer**: `Session::frames_run()` / `run_time()`, emulated frames
+  since the load (or the recording/replay) x the console's frame rate, so lag
+  frames count as on hardware. The app shows it top right (View > Show the
+  timer; always while recording); the SDL program in its title.
+- **Determinism, per core**: `determinism_test` runs each game three times with
+  the same pseudo-random input (two straight, one from a half-way state) and
+  compares state checksums every second. What it found: padding bytes inside
+  structs saved whole (`Archive::io` on a struct) are whatever memory held, so
+  two runs gave different states. Every such struct now has explicit zeroed
+  `pad` fields (same sizes: old states still load); `tools/check_state_padding.py`
+  (a ctest where clang++ exists) finds any new gap from the compiler's layout.
+  (`std::has_unique_object_representations` cannot check it: it rejects every
+  struct holding a bool.)
+- Not yet: race mode (v0.7.0, with its UI), the ROM-hash/version checks a
+  contest would want beyond the CRC, a recording's own name/author UI.
+
 ## SNES: the picture and the frontend (M18: snes/core/ppu_render.cpp, snes_console.*)
 - Scanline renderer with catch-up. Ppu::catch_up() draws the current line up
   to the beam before every PPU register write (Ppu::write calls it first) and

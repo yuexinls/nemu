@@ -53,6 +53,13 @@ class Backend : public QObject {
   Q_PROPERTY(bool fastForward READ fastForward NOTIFY fastForwardChanged)
   Q_PROPERTY(int slot READ slot WRITE setSlot NOTIFY slotChanged)
   Q_PROPERTY(double fps READ fps NOTIFY fpsChanged)
+  // Input recordings (speedrun groundwork): 0 none, 1 recording, 2 replaying.
+  Q_PROPERTY(int movieMode READ movieMode NOTIFY movieChanged)
+  Q_PROPERTY(QString movieLength READ movieLength NOTIFY runTimeChanged)  // a replay's length ("3:00.000"); "" otherwise
+  Q_PROPERTY(QUrl recordingsFolder READ recordingsFolder NOTIFY gameChanged)
+  // The run's timer: emulated time since the game was loaded (or the
+  // recording or replay began), counted in frames, so lag frames count too.
+  Q_PROPERTY(QString runTime READ runTime NOTIFY runTimeChanged)
   Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY gameChanged)
   Q_PROPERTY(QString gameHash READ gameHash NOTIFY gameChanged)
   Q_PROPERTY(double pixelAspect READ pixelAspect NOTIFY gameChanged)
@@ -103,6 +110,10 @@ class Backend : public QObject {
   int slot() const { return slot_; }
   void setSlot(int slot);
   double fps() const { return fps_; }
+  int movieMode() const { return movie_mode_; }
+  QString runTime() const { return run_time_; }
+  QString movieLength() const { return movie_length_; }
+  QUrl recordingsFolder() const;
   bool audioAvailable() const { return session_.audio_available(); }
   QString gameHash() const { return game_hash_; }
   QString gamePath() const { return QString::fromStdString(session_.game_path()); }
@@ -132,6 +143,9 @@ class Backend : public QObject {
   Q_INVOKABLE void saveState() { session_.save_state(slot_); }
   Q_INVOKABLE void loadState();
   Q_INVOKABLE void screenshot() { session_.screenshot(); }
+  Q_INVOKABLE void recordMovie();               // from power-on, to the next free file in recordingsFolder
+  Q_INVOKABLE void playMovie(const QUrl& file);  // the game must be the recording's
+  Q_INVOKABLE void stopMovie();
   // The window lost the focus (or got it back): no key stays held, and pads
   // are ignored while another program is in front.
   Q_INVOKABLE void setWindowActive(bool active);
@@ -188,6 +202,8 @@ class Backend : public QObject {
   void fastForwardChanged();
   void slotChanged();
   void fpsChanged();
+  void movieChanged();
+  void runTimeChanged();
   void frameReady();
   void renderWanted();  // display sync: keep the window refreshing
   void bindingsChanged();
@@ -220,6 +236,9 @@ class Backend : public QObject {
   bool window_active_ = true;
   int slot_ = 1;
   double fps_ = 0;
+  int movie_mode_ = 0;
+  QString run_time_, movie_length_;
+  void updateMovie();  // (from poll)
   u64 fps_serial_ = 0;
   qint64 fps_since_ms_ = 0;
 

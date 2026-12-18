@@ -49,8 +49,7 @@ cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
 ```
 
-Test ROMs, test data and chip firmware are not included (you need to get them yourself). Each test whose files are missing is simply left out, so the suite always runs. Everything below is
-optional.
+Test ROMs, test data and chip firmware are not included (you need to get them yourself). Each test whose files are missing is simply left out, so the suite always runs. Everything below is optional.
 
 ### NES
 
@@ -94,6 +93,16 @@ Test ROMs go in `snes/tests/roms/`:
 Chip firmware goes in `snes/tests/firmware/` (`dsp1b.rom`, `cx4.rom`,
 `st010.rom`, `st011.rom`); with it, the chip tests run the real programs.
 
+### Determinism
+
+Input recordings rest on every core running the same way twice.
+`determinism_test` runs a few games (whichever of nestest, the SNES games and
+demos above are present, plus the built-in test console) three times with the
+same input and compares the whole state every second; `movie_test` records and
+replays through the session. A struct saved whole into a state must have no
+padding (see `common/archive.h`): `tools/check_state_padding.py` checks this
+from the compiler's layouts and runs as a test where clang++ is installed.
+
 ### Tools
 
 - `snes_spc_play music.spc [seconds] [out.wav]` (an `.spc` file, or a ROM,
@@ -113,6 +122,7 @@ same consoles as the application):
 cmake -B build -DNUKORA_BUILD_FRONTEND=ON
 cmake --build build --config Release --parallel --target nukora
 build\Release\nukora.exe path\to\game        (or drop a game file on the window)
+build\Release\nukora.exe --record run.nkr path\to\game   (--play run.nkr to replay it)
 ```
 
 The first configure downloads and builds SDL2 unless it's already installed

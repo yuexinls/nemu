@@ -78,6 +78,7 @@ class EpsonRtc {
     u8 irqmask = 0, irqduty = 0, irqperiod = 0;
     u8 pause = 0, stop = 0, atime = 1, test = 0;
     u8 holdtick = 0;  // a second went by while held: counted on release
+    u8 pad[6] = {};   // (no padding in a save state: see Archive::io)
     // time
     u64 clock = 0;  // master clocks into the current second
     u64 last_master = 0;

@@ -103,9 +103,11 @@ class Spc7110 {
     u8 dcu_tile[32] = {};
     // the decompressor
     Context context[5][15] = {};
+    u8 pad_context[2] = {};
     u32 bpp = 1, offset = 0, bits = 8;
     u16 range = 0, input = 0;
     u8 output = 0;
+    u8 pad0[3] = {};  // (explicit gaps: no padding in a save state, see Archive::io)
     u64 pixels = 0, colormap = 0;
     u32 result = 0;
     // data port
@@ -115,6 +117,7 @@ class Spc7110 {
     u8 r4828 = 0, r4829 = 0, r482a = 0, r482b = 0, r482c = 0, r482d = 0, r482e = 0, r482f = 0;
     // memory control
     u8 r4830 = 0, r4831 = 0, r4832 = 1, r4833 = 2, r4834 = 0;
+    u8 pad1[6] = {};
   } s_;
   EpsonRtc rtc_;
 };

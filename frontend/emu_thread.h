@@ -72,6 +72,9 @@ class EmulationThread {
   // Called on the worker after every emulated frame (each one of a fast-forward
   // step too), before the step's own hook. Set before start().
   void set_each_frame(std::function<void(Console&)> fn) { each_frame_ = std::move(fn); }
+  // Before each frame: the inputs it will get (the latest from set_input,
+  // per port), which the function may read (recording) or replace (replay).
+  void set_frame_input(std::function<void(Console&, std::vector<InputState>&)> fn) { frame_input_ = std::move(fn); }
   // Called (on the worker) when a step took longer than kSlowStepMs, with where
   // the time went: for the log, when a player sees a freeze.
   static constexpr int kSlowStepMs = 100;
@@ -98,6 +101,7 @@ class EmulationThread {
   Console& console_;
   AfterStep after_step_;
   std::function<void(Console&)> each_frame_;
+  std::function<void(Console&, std::vector<InputState>&)> frame_input_;
   std::function<void(const std::string&)> slow_step_;
   int ports_;  // a core's port layout does not change once it exists
 

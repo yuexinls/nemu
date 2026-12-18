@@ -47,6 +47,7 @@ class Obc1 {
     u16 base = 0x1C00;
     u8 address = 0, shift = 0;
     bool settled = false;  // the settings read from RAM since power-on
+    u8 pad = 0;            // (no padding in a save state: see Archive::io)
   } s_;
 };
 

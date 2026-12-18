@@ -19,6 +19,7 @@
 #include "frontend/cheats.h"
 #include "frontend/emu_thread.h"
 #include "frontend/input_map.h"
+#include "frontend/movie.h"
 
 namespace emu::frontend {
 
@@ -88,6 +89,8 @@ class Session {
   const std::vector<DeviceDesc>& devices() const { return devices_; }  // plugged, per port
 
   void set_input(const InputMapper& input);
+  // One port's input, as a device's values (tools and tests; the interface uses set_input).
+  void set_port_input(int port, const InputState& state);
   void set_paused(bool paused);
   bool paused() const { return paused_; }
   void set_fast_forward(bool on);
@@ -144,6 +147,34 @@ class Session {
   // far longer than a frame, with where the time went.
   std::function<void(const std::string&)> on_log;
 
+  // ---- input recordings (speedrun groundwork; see frontend/movie.h) ----
+  // Both start the current game over from a clean power-on: its battery
+  // memory blank (the player's own saves are neither read nor written until
+  // the game is loaded again), no cheats, a cartridge clock at kMovieClock,
+  // the controllers and core options the recording has. Save states are
+  // refused meanwhile, and a replay ignores the player's input and reset.
+  // A replay checks the console's state at each checkpoint and at the end,
+  // and says whether it matched (through on_message, and movie_result()).
+  enum class MovieMode { None, Recording, Playing };
+  static constexpr s64 kMovieClock = 946728000;  // 2000-01-01 12:00:00
+  bool record_movie(const std::string& path, const std::string& author = "");
+  bool play_movie(const std::string& path);
+  void stop_movie();  // a recording is written; a replay stops (the game goes on)
+  MovieMode movie_mode() const { return static_cast<MovieMode>(movie_mode_.load()); }
+  u64 movie_frame() const { return movie_frame_; }    // frames recorded or replayed
+  u64 movie_length() const { return movie_length_; }  // a replay's frames
+  std::string movie_result() const;                   // the last replay's verdict
+  bool movie_matched() const { return movie_matched_; }
+  // The run's timer: frames emulated since the game was loaded (or a
+  // recording/replay began), and that as emulated time.
+  u64 frames_run() const { return frames_run_; }
+  std::string run_time() const { return Movie::format_time(frames_run_, frame_rate()); }
+
+  // Where recordings go: <data>/recordings/<system>/ (beside the game
+  // without a data folder), and the next free "<game>_001.nkr" there.
+  std::string recordings_dir() const;
+  std::string next_recording_path() const;
+
   std::string state_path(int slot) const;
   std::string save_path(const std::string& ext) const;
 
@@ -152,6 +183,16 @@ class Session {
     std::string region_id, ext;
     std::vector<u8> on_disk;
   };
+  struct MovieStart {  // a clean power-on, for a recording or a replay
+    s64 clock = kMovieClock;
+    bool replay = false;
+    Movie movie;  // a replay's (its options, devices and image are checked and applied)
+  };
+  bool load_game(const std::string& path, MovieStart* start);
+  void frame_input(Console& c, std::vector<InputState>& in);  // on the worker, before each frame
+  void after_frame(Console& c);                                // on the worker, after each frame
+  void finish_recording();                                     // on the worker (or with it stopped)
+  static u32 state_crc(Console& c);
   void message(const std::string& m) {
     if (on_message) on_message(m);
   }
@@ -204,6 +245,24 @@ class Session {
   std::mutex thread_mutex_;                  // for tick() / set_display_sync() from other threads
   std::atomic<bool> display_sync_{false};
   u64 steps_at_flush_ = 0;
+
+  // Input recordings: movie_ belongs to the worker once a recording or replay runs.
+  Movie movie_;
+  std::string movie_path_;
+  std::atomic<int> movie_mode_{0};
+  std::atomic<u64> movie_frame_{0};
+  std::atomic<u64> movie_length_{0};
+  std::atomic<u64> frames_run_{0};
+  std::atomic<bool> pending_reset_{false};
+  std::atomic<bool> movie_matched_{false};
+  size_t next_checkpoint_ = 0;
+  bool movie_drifted_ = false;
+  std::string movie_result_;
+  mutable std::mutex result_mutex_;
+  bool saves_frozen_ = false;  // a recording or replay ran: battery saves untouched until the next load
+  u32 image_crc_ = 0;
+  u64 image_size_ = 0;
+  std::vector<InputState> direct_input_;  // unthreaded: the inputs set_input() gave
 };
 
 }  // namespace emu::frontend

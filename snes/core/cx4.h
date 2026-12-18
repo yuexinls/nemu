@@ -100,9 +100,11 @@ class Cx4 {
     bool n = false, z = false, c = false, v = false, i = false;
     u32 a = 0;  // 24 bits
     u16 p = 0;  // page (15 bits)
+    u8 pad0[2] = {};  // (explicit gaps: no padding in a save state, see Archive::io)
     u64 mul = 0;  // 48 bits
     u32 mdr = 0, rom = 0, ram = 0, mar = 0, dpr = 0;
     u32 gpr[16] = {};
+    u8 pad1[4] = {};
   } r_;
   struct Io {
     bool lock = false, halt = true, irq = false, rom = true;
@@ -117,15 +119,19 @@ class Cx4 {
       u8 page = 0;
       bool preload = false;  // ($7F48: load this page whatever it holds)
       bool lock[2] = {};
+      u8 pad0[3] = {};
       u32 address[2] = {0xFFFFFFFF, 0xFFFFFFFF};
       u32 base = 0;
       u16 pb = 0;
       u8 pc = 0;
+      u8 pad1 = 0;
     } cache;
     struct {
       bool enable = false;
+      u8 pad0[3] = {};
       u32 source = 0, target = 0;
       u16 length = 0;
+      u8 pad1[2] = {};
     } dma;
     struct {
       bool enable = false, reading = false, writing = false;

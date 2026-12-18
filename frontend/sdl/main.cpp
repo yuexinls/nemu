@@ -20,9 +20,9 @@ namespace {
 
 void usage(const char* argv0) {
   std::printf(
-      "Nukora - Nintendo console emulator (NES; more systems to come)\n"
+      "Nukora - Nintendo console emulator (NES, SNES)\n"
       "\n"
-      "usage: %s [options] [game.nes]\n"
+      "usage: %s [options] [game]\n"
       "  --scale N       initial window size = N x 256x240 (default 3)\n"
       "  --fullscreen    start in fullscreen\n"
       "  --stretch       fill the window instead of pixel-perfect integer scaling\n"
@@ -30,11 +30,13 @@ void usage(const char* argv0) {
       "  --mute          start with the sound off (M toggles it)\n"
       "  --set ID=N      core option ID to choice N, e.g. --set mmc3_irq=1\n"
       "  --threaded      run the console on its own thread (experimental)\n"
+      "  --record FILE   record your input from power-on to FILE (.nkr), until you quit\n"
+      "  --play FILE     replay a recording (FILE.nkr) of the game, and say if it matched\n"
       "  --data-dir DIR  where saves, states and screenshots go\n"
       "                  (default: %%APPDATA%%\\Nukora on Windows, ~/.local/share/Nukora on Linux)\n"
       "  --help\n"
       "\n"
-      "You can also drop a .nes file onto the window.\n"
+      "You can also drop a game file onto the window.\n"
       "\n"
       "controls          keyboard                     gamepad\n"
       "  D-pad           arrows or WASD               D-pad / left stick\n"
@@ -53,7 +55,7 @@ void usage(const char* argv0) {
 int main(int argc, char** argv) {
   emu::frontend::SdlPlatform::Config config;
   emu::frontend::App::Options options;
-  std::string rom;
+  std::string rom, record, play;
   options.data_dir = emu::frontend::default_data_dir();  // empty if unknown: beside the game
   options.organized = true;
   options.import_beside_game = true;
@@ -79,6 +81,10 @@ int main(int argc, char** argv) {
       options.mute = true;
     } else if (arg == "--threaded") {
       options.threaded = true;
+    } else if (arg == "--record" && i + 1 < argc) {
+      record = argv[++i];
+    } else if (arg == "--play" && i + 1 < argc) {
+      play = argv[++i];
     } else if (arg == "--data-dir" && i + 1 < argc) {
       options.data_dir = argv[++i];
     } else if (arg == "--set" && i + 1 < argc) {
@@ -103,6 +109,12 @@ int main(int argc, char** argv) {
     emu::frontend::register_cores(cores);
     emu::frontend::App app(platform, cores, options);
     if (!rom.empty() && !app.load_rom(rom)) return 1;  // the error was already shown to the user
+    if ((!record.empty() || !play.empty()) && rom.empty()) {
+      std::fprintf(stderr, "--record and --play need the game too\n");
+      return 2;
+    }
+    if (!record.empty() && !app.session().record_movie(record)) return 1;
+    if (!play.empty() && !app.session().play_movie(play)) return 1;
     app.run();
   } catch (const std::exception& e) {
     std::fprintf(stderr, "fatal: %s\n", e.what());

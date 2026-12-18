@@ -33,6 +33,7 @@ class Cpu {
     u8 a = 0, x = 0, y = 0;
     u8 sp = 0;
     u8 p = FlagU | FlagI;
+    u8 pad = 0;  // (no padding in a save state: see Archive::io)
   };
 
   explicit Cpu(Bus& bus) : bus_(bus) {}

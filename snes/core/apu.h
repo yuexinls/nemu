@@ -73,6 +73,7 @@ class Apu final : public Spc700::Bus {
     u8 target = 0;       // 0 = 256
     u8 stage2 = 0;
     u8 stage3 = 0;       // the 4-bit counter ($FD-$FF)
+    u8 pad[2] = {};      // (no padding in a save state: see Archive::io)
   };
   struct Timed {
     u64 ticks;

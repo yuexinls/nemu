@@ -20,6 +20,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QFileInfo>
 #include <QUrl>
 #include <filesystem>
 
@@ -437,6 +438,27 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     library.setModEnabled(library.mods(backend.gameHash()).first().toMap().value("id").toLongLong(), false);
     backend.restartGame();
     CHECK(nes && nes->bus().read(0xC000) != 0x77);
+  }
+  {  // an input recording from the menu, its timer, and its replay
+    auto* timer = window->findChild<QQuickItem*>("runTimer");
+    CHECK(timer && !timer->isVisible());
+    CHECK(backend.recordingsFolder().toLocalFile().contains("recordings"));
+    backend.recordMovie();
+    CHECK(wait_for([&] { return backend.movieMode() == 1 && timer->isVisible(); }));
+    CHECK(wait_for([&] { return backend.session().movie_frame() > 120; }));
+    CHECK(backend.runTime().startsWith("0:0"));
+    backend.stopMovie();
+    CHECK(backend.movieMode() == 0);
+    const QString nkr = backend.recordingsFolder().toLocalFile() + "/" +
+                        QFileInfo(backend.gamePath()).completeBaseName() + "_001.nkr";
+    CHECK(QFile::exists(nkr));
+    backend.playMovie(QUrl::fromLocalFile(nkr));
+    CHECK(backend.movieMode() == 2);
+    CHECK(wait_for([&] { return backend.movieMode() == 0; }, 10000));
+    CHECK(backend.session().movie_matched());
+    window->setProperty("showTimer", true);
+    CHECK(timer->isVisible() && settings.boolValue("view/timer", false));
+    window->setProperty("showTimer", false);
   }
   {  // a new start reads them back
     Backend again(silent, registry, options);

@@ -29,6 +29,8 @@ ApplicationWindow {
     property bool startFullscreen: false
     property alias integerScale: view.integerScale
     readonly property bool fullscreen: visibility === Window.FullScreen
+    property bool showTimer: false  // the run's timer, top right (always shown while recording or replaying)
+    onShowTimerChanged: if (settings) settings.setValue("view/timer", showTimer)
 
     width: 768
     height: 720 + (menuBar ? menuBar.implicitHeight : 0)
@@ -51,6 +53,7 @@ ApplicationWindow {
             view.integerScale = settings.boolValue("view/integerScale", view.integerScale)
             view.tvShape = settings.boolValue("view/tvShape", false)
             view.smoothPixels = settings.boolValue("view/smooth", false)
+            window.showTimer = settings.boolValue("view/timer", false)
             if (games) {
                 games.sortKey = settings.intValue("library/sort", 0)
                 games.favoritesOnly = settings.boolValue("library/favoritesOnly", false)
@@ -168,6 +171,14 @@ ApplicationWindow {
             KeyItem { text: qsTr("&Save state"); keys: "F5"; enabled: backend.hasGame; onTriggered: backend.saveState() }
             KeyItem { text: qsTr("&Load state"); keys: "F8"; enabled: backend.hasGame; onTriggered: backend.loadState() }
             MenuSeparator {}
+            KeyItem { text: qsTr("Start a recordin&g"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: backend.recordMovie() }
+            KeyItem { text: qsTr("Play a recor&ding..."); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: movieDialog.open() }
+            KeyItem {
+                text: backend.movieMode === 2 ? qsTr("S&top the replay") : qsTr("S&top the recording")
+                enabled: backend.movieMode !== 0
+                onTriggered: backend.stopMovie()
+            }
+            MenuSeparator {}
             KeyItem { text: qsTr("&Cheats..."); enabled: backend.hasGame && window.library !== null; onTriggered: cheatsDialog.open() }
             KeyItem { text: qsTr("&Mods..."); enabled: backend.hasGame && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
             KeyItem { text: qsTr("Ac&hievements..."); enabled: window.achievements !== null; onTriggered: achievementsDialog.open() }
@@ -186,6 +197,7 @@ ApplicationWindow {
             CheckItem { text: qsTr("&Integer scaling"); on: view.integerScale; onChosen: view.integerScale = !view.integerScale }
             CheckItem { text: qsTr("&TV pixel shape"); on: view.tvShape; onChosen: view.tvShape = !view.tvShape }
             CheckItem { text: qsTr("&Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
+            CheckItem { text: qsTr("Show the &timer"); on: window.showTimer; onChosen: window.showTimer = !window.showTimer }
         }
         Menu {
             title: qsTr("&Help")
@@ -222,6 +234,37 @@ ApplicationWindow {
         backend: window.backend
         focus: true
         visible: window.backend.hasGame || window.games === null
+
+        // The run's timer, and what a recording is doing.
+        Rectangle {
+            objectName: "runTimer"
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 8
+            visible: window.backend.hasGame && (window.showTimer || window.backend.movieMode !== 0)
+            width: timerRow.implicitWidth + 16
+            height: timerRow.implicitHeight + 8
+            radius: 4
+            color: "#a0000000"
+            Row {
+                id: timerRow
+                anchors.centerIn: parent
+                spacing: 8
+                Label {
+                    visible: window.backend.movieMode !== 0
+                    color: window.backend.movieMode === 1 ? "#ff5050" : "#60c0ff"
+                    font.bold: true
+                    text: window.backend.movieMode === 1 ? qsTr("\u25CF REC")
+                                                         : qsTr("\u25B6 REPLAY")
+                }
+                Label {
+                    color: "white"
+                    font.family: Qt.platform.os === "windows" ? "Consolas" : "monospace"
+                    font.pixelSize: 16
+                    text: window.backend.runTime + (window.backend.movieMode === 2 ? " / " + window.backend.movieLength : "")
+                }
+            }
+        }
 
         Label {
             anchors.centerIn: parent
@@ -342,6 +385,15 @@ ApplicationWindow {
         title: qsTr("Open a game")
         nameFilters: backend.nameFilters
         onAccepted: { backend.openUrl(selectedFile); window.refocus() }
+        onRejected: window.refocus()
+    }
+
+    FileDialog {
+        id: movieDialog
+        title: qsTr("Play a recording")
+        nameFilters: [qsTr("Nukora recordings (*.nkr)"), qsTr("All files (*)")]
+        currentFolder: backend.recordingsFolder
+        onAccepted: { backend.playMovie(selectedFile); window.refocus() }
         onRejected: window.refocus()
     }
 

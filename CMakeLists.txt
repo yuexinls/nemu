@@ -60,7 +60,7 @@ target_include_directories(test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 
 # ---- frontend library: App, input mapping, pacing, screenshots. No SDL in here. ----
-add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp)
+add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp frontend/movie.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(frontend_lib PUBLIC nes_core snes_core test_core emu_common emu_warnings Threads::Threads)
@@ -325,6 +325,40 @@ if(EXISTS "${NUKORA_MMX2}" AND EXISTS "${NUKORA_SNES_FIRMWARE}/cx4.rom")
   # CX4: its boot self-test, the intro, then the title's wireframe X (the CX4's 3D) in mid-spin.
   add_test(NAME snes_game_mega_man_x2 COMMAND snes_power_cycle_check "${NUKORA_MMX2}"
            --boot 4700 --firmware "${NUKORA_SNES_FIRMWARE}/cx4.rom" --crc 6A354BD0)
+endif()
+
+# ---- determinism and input recordings (the speedrun groundwork) ----
+# Each game here (whichever are present) is run three times and compared state by state.
+set(NUKORA_DETERMINISM_GAMES "")
+foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}")
+  if(EXISTS "${candidate}")
+    list(APPEND NUKORA_DETERMINISM_GAMES "${candidate}")
+  endif()
+endforeach()
+foreach(folder "${NUKORA_HOLYMAPPEREL_DIR}" "${NUKORA_SNES_ROMS}/peterlemon/gsu" "${NUKORA_SNES_ROMS}/peterlemon/ppu" "${NUKORA_SNES_ROMS}/undisbeliever")
+  file(GLOB found "${folder}/*.nes" "${folder}/*.sfc")
+  if(found)
+    list(SORT found)
+    list(GET found 0 first)
+    list(APPEND NUKORA_DETERMINISM_GAMES "${first}")
+  endif()
+endforeach()
+add_executable(determinism_test frontend/tests/determinism_test.cpp)
+target_link_libraries(determinism_test PRIVATE frontend_lib nes_core)
+add_test(NAME determinism_test COMMAND determinism_test --firmware "${NUKORA_SNES_FIRMWARE}" ${NUKORA_DETERMINISM_GAMES})
+# Padding inside a struct saved whole makes states differ between runs: this
+# finds it without needing a game (only where clang++ and Python are around).
+find_program(NUKORA_CLANGXX clang++)
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(NUKORA_CLANGXX AND Python3_Interpreter_FOUND)
+  add_test(NAME state_padding_check COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_state_padding.py")
+endif()
+add_executable(movie_test frontend/tests/movie_test.cpp)
+target_link_libraries(movie_test PRIVATE frontend_lib nes_core)
+if(EXISTS "${NUKORA_TMZ}")  # (an SNES game with a clock and battery RAM, threaded)
+  add_test(NAME movie_test COMMAND movie_test "${NUKORA_TMZ}" "${NUKORA_SNES_FIRMWARE}")
+else()
+  add_test(NAME movie_test COMMAND movie_test)
 endif()
 # gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
 foreach(rom basic full)

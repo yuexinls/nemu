@@ -57,6 +57,7 @@ class Dsp {
     int env = 0;            // 11 bits
     int hidden_env = 0;     // the envelope before clamping (GAIN mode 7 uses it)
     u8 t_envx_out = 0;
+    u8 pad[3] = {};  // (no padding in a save state: see Archive::io)
   };
 
   u8& vreg(int v, int r) { return regs_[v * 0x10 + r]; }

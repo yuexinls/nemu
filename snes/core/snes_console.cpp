@@ -142,7 +142,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
   if (region_choice_ == 2) region = Region::Pal;
   if (!fresh->load(rom, error, region)) return false;
   snes_ = std::move(fresh);
-  if (snes_->spc7110() && snes_->spc7110()->has_rtc()) snes_->spc7110()->set_time(local_seconds_now());
+  if (snes_->spc7110() && snes_->spc7110()->has_rtc()) snes_->spc7110()->set_time(fixed_clock_ ? clock_time_ : local_seconds_now());
   rom_hash_ = crc32(snes_->cartridge().rom());
   loaded_ = true;
   resampler_.clear();

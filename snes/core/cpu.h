@@ -25,6 +25,7 @@ struct Pad {
   u16 buttons = 0;
   u16 shift = 0;
   bool latched = false;
+  u8 pad = 0;  // (no padding in a save state: see Archive::io)
   void latch(bool on) {
     latched = on;
     if (on) shift = buttons;
@@ -94,8 +95,10 @@ class Cpu final : public W65816::Bus {
     u8 bbad = 0xFF;          // BBADx: B-bus register ($21xx)
     u16 a1 = 0xFFFF;         // A1Tx: A-bus address
     u8 a1b = 0xFF;           // A1Bx: its bank
+    u8 pad0 = 0;             // (explicit gaps: no padding in a save state, see Archive::io)
     u16 das = 0xFFFF;        // DASx: byte count (DMA) / indirect address (HDMA)
     u8 dasb = 0xFF;          // DASBx: indirect bank
+    u8 pad1 = 0;
     u16 a2 = 0xFFFF;         // A2Ax: HDMA table address
     u8 nltr = 0xFF;          // NLTRx: HDMA line counter (bit 7: repeat)
     u8 unused = 0xFF;        // $43xB/$43xF: a read/write byte with no function

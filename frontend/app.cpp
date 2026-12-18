@@ -148,6 +148,10 @@ void App::update_title(u64 now, u64 frames) {
   } else {
     if (session_.paused()) title += " [paused]";
     if (session_.fast_forward()) title += " [fast-forward]";
+    if (session_.movie_mode() == Session::MovieMode::Recording) title += " [REC " + session_.run_time() + "]";
+    if (session_.movie_mode() == Session::MovieMode::Playing)
+      title += " [replay " + session_.run_time() + " / " +
+               Movie::format_time(session_.movie_length(), session_.frame_rate()) + "]";
     if (fps_ > 0) {
       char buf[32];
       std::snprintf(buf, sizeof buf, " - %.1f fps", fps_);

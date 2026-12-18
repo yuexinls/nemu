@@ -166,6 +166,11 @@ class Console {
   // Where the player keeps firmware the console's games may need (the SNES's
   // DSP chips: dsp1b.rom...). Before load(); cores that need none ignore it.
   virtual void set_firmware_dir(const std::string& dir) { (void)dir; }
+  // The time a cartridge clock starts from at the next load(), as seconds
+  // since 1970 (local time), instead of the host's: for runs that must replay
+  // exactly (input recordings). A console without such a clock ignores it.
+  virtual void set_clock_time(s64 local_seconds) { (void)local_seconds; }
+  virtual void clear_clock_time() {}
 
   virtual std::vector<OptionDesc> options() const { return {}; }
   virtual bool set_option(const std::string& id, int choice) {

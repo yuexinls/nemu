@@ -53,6 +53,11 @@ class SnesConsole final : public Console {
   std::vector<OptionDesc> options() const override;
   bool set_option(const std::string& id, int choice) override;
   void set_firmware_dir(const std::string& dir) override { firmware_dir_ = dir; }
+  void set_clock_time(s64 local_seconds) override {
+    clock_time_ = local_seconds;
+    fixed_clock_ = true;
+  }
+  void clear_clock_time() override { fixed_clock_ = false; }
 
   Snes& snes() { return *snes_; }
 
@@ -64,6 +69,8 @@ class SnesConsole final : public Console {
   u32 rom_hash_ = 0;
   int region_choice_ = 0;  // 0 auto, 1 NTSC, 2 PAL
   std::string firmware_dir_;
+  s64 clock_time_ = 0;  // set_clock_time()'s, used instead of the host's time
+  bool fixed_clock_ = false;
   StereoResampler resampler_;
 };
 

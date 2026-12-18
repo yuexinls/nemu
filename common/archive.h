@@ -48,6 +48,13 @@ class Archive {
   }
 
   // Integers, bools, enums, std::array of those, plain structs...
+  // A struct (or array of them) saved as its bytes must have no padding:
+  // padding holds whatever memory held before, which would make two states
+  // of the same machine differ (input recordings compare states by checksum).
+  // Fill the gaps with explicit zeroed fields (see the structs' "pad" fields;
+  // clang's -fdump-record-layouts shows where they are). determinism_test
+  // catches a gap left open. (std::has_unique_object_representations cannot
+  // check it: it also refuses every struct with a bool.)
   template <class T>
     requires std::is_trivially_copyable_v<T>
   void io(T& value) {

@@ -38,9 +38,10 @@ void EmulationThread::set_input(int port, const InputState& state) {
 
 void EmulationThread::step() {
   if (!paused_ && console_.loaded()) {
+    std::vector<InputState> input;
     {
       std::lock_guard<std::mutex> lock(input_mutex_);
-      for (int p = 0; p < ports_ && p < kPorts; ++p) console_.set_input(p, input_[static_cast<size_t>(p)]);
+      input = input_;
     }
     using Clock = std::chrono::steady_clock;
     const auto t0 = Clock::now();
@@ -48,6 +49,9 @@ void EmulationThread::step() {
     const int n = frames_per_step_;
     for (int i = 0; i < n; ++i) {
       const auto a = Clock::now();
+      std::vector<InputState> frame_input = input;  // (per frame: a recording sees, a replay sets, each one)
+      if (frame_input_) frame_input_(console_, frame_input);
+      for (int p = 0; p < ports_ && p < kPorts; ++p) console_.set_input(p, frame_input[static_cast<size_t>(p)]);
       console_.run_frame();
       const auto b = Clock::now();
       if (each_frame_) each_frame_(console_);

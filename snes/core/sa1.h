@@ -108,11 +108,14 @@ class Sa1 final : public W65816::Bus {
     bool sa1_irqen = false, timer_irqen = false, dma_irqen = false, sa1_nmien = false;
     bool cpu_irqfl = false, chdma_irqfl = false, cpu_irqen = false, chdma_irqen = false;
     bool cpu_ivsw = false, cpu_nvsw = false;  // the SNES's IRQ/NMI vectors replaced
+    u8 pad0 = 0;  // (explicit gaps: no padding in a save state, see Archive::io)
     u16 crv = 0, cnv = 0, civ = 0;            // the SA-1's reset, NMI, IRQ vectors
     u16 snv = 0, siv = 0;                     // the SNES's replacements
     // The timer.
     bool hvselb = false, ven = false, hen = false;
+    u8 pad1 = 0;
     u16 hcnt = 0, vcnt = 0;
+    u8 pad2[2] = {};
     u32 hcounter = 0, vcounter = 0;  // (hcounter in master clocks)
     u16 hcr = 0, vcr = 0;            // latched by reading $2302
     // The Super MMC: banks C, D, E, F (bit 7: projected onto $00-$3F/$80-$BF too).
@@ -125,6 +128,7 @@ class Sa1 final : public W65816::Bus {
     bool dmaen = false, dprio = false, cden = false, cdsel = false, dd = false;
     u8 sd = 0;
     u8 dmasize = 0, dmacb = 0;
+    u8 pad3[3] = {};
     u32 dsa = 0, dda = 0;
     u16 dtc = 0;
     bool cc1_active = false;  // the SNES's DMA reads BW-RAM through type 1 conversion
@@ -132,11 +136,13 @@ class Sa1 final : public W65816::Bus {
     u8 brf[16] = {};
     // Arithmetic.
     bool md = false, acm = false, overflow = false;
+    u8 pad4 = 0;
     u16 ma = 0, mb = 0;
     u64 mr = 0;
     // Variable-length bits.
     bool hl = false;
     u8 vb = 16, vbit = 0;
+    u8 pad5 = 0;
     u32 va = 0;
   } s_;
   bool pal_ = false;

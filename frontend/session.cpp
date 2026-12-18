@@ -20,6 +20,7 @@
 #include "frontend/png.h"
 #include "frontend/frame_pacer.h"
 #include "frontend/paths.h"
+#include "common/version.h"
 
 namespace emu::frontend {
 
@@ -172,7 +173,9 @@ void Session::start_thread() {
     apply_ram_cheats();
     pump_audio();
   });
+  t->set_frame_input([this](Console& c, std::vector<InputState>& in) { frame_input(c, in); });
   t->set_each_frame([this](Console& c) {
+    after_frame(c);
     if (each_frame) each_frame(c);
   });
   t->set_slow_step([this](const std::string& m) {
@@ -210,7 +213,9 @@ void Session::open_audio_for(Console& c) {
   audio_target_ = static_cast<size_t>(rate * kAudioTargetSeconds);
 }
 
-bool Session::load(const std::string& path) {
+bool Session::load(const std::string& path) { return load_game(path, nullptr); }
+
+bool Session::load_game(const std::string& path, MovieStart* start) {
   // Loading replaces the machine's state wholesale: do it with the worker
   // stopped (it is restarted below, or again if the load fails).
   const bool was_threaded = thread_ != nullptr;
@@ -218,6 +223,8 @@ bool Session::load(const std::string& path) {
     std::lock_guard<std::mutex> lock(thread_mutex_);
     thread_.reset();
   }
+  if (movie_mode() == MovieMode::Recording) finish_recording();  // (a recording in progress is kept)
+  movie_mode_ = 0;
   struct Restart {
     Session& s;
     bool on;
@@ -261,6 +268,12 @@ bool Session::load(const std::string& path) {
     }
     patched_with += (patched_with.empty() ? "" : ", ") + Session::file_name(mod);
   }
+  const u32 image_crc = crc32(data.data(), data.size());
+  if (start && start->replay && (image_crc != start->movie.image_crc || data.size() != start->movie.image_size)) {
+    error("This recording is of another game, another version of it, or other mods (it was made with " +
+          start->movie.game_name + ").");
+    return false;
+  }
 
   // Pick the console: the fixed one, or the registry's choice (a new core
   // only when the system changes; on failure the old game keeps running).
@@ -279,6 +292,13 @@ bool Session::load(const std::string& path) {
     }
   }
   apply_core_options(*target);
+  if (start) {
+    target->set_clock_time(start->clock);
+    if (start->replay)
+      for (const auto& [id, v] : start->movie.core_options) target->set_option(id, v);
+  } else {
+    target->clear_clock_time();
+  }
   target->set_firmware_dir(firmware_dir());
   if (!target->load(data.data(), data.size(), err)) {
     error("Cannot load '" + file_name + "': " + err);
@@ -292,7 +312,11 @@ bool Session::load(const std::string& path) {
   ram_cheats_.clear();
 
   game_path_ = path;
+  image_crc_ = image_crc;
+  image_size_ = data.size();
   paused_ = false;
+  if (start && start->replay)  // the recording's controllers
+    for (size_t p = 0; p < start->movie.devices.size(); ++p) console_->plug(static_cast<int>(p), start->movie.devices[p]);
   devices_.clear();
   for (const PortDesc& p : console_->ports()) {
     const int d = console_->plugged(static_cast<int>(devices_.size()));
@@ -304,14 +328,195 @@ bool Session::load(const std::string& path) {
   while (console_->drain_audio(audio_buf_.data(), 4096) > 0) {
   }
   audio_.clear_audio();
-  message("Loaded " + file_name + (patched_with.empty() ? "" : " (patched with " + patched_with + ")"));
-  import_beside_game();
-  read_saves();
+  frames_run_ = 0;
+  saves_frozen_ = start != nullptr;
+  if (!start) {
+    message("Loaded " + file_name + (patched_with.empty() ? "" : " (patched with " + patched_with + ")"));
+    import_beside_game();
+    read_saves();
+    return true;
+  }
+  // A clean power-on for a recording or a replay: no battery files read (or
+  // written), and the recording armed before the worker starts (frame 0 on).
+  saves_.clear();
+  movie_frame_ = 0;
+  next_checkpoint_ = 0;
+  movie_drifted_ = false;
+  pending_reset_ = false;
+  if (start->replay) {
+    movie_ = std::move(start->movie);
+    movie_length_ = movie_.frame_count();
+    movie_matched_ = false;
+    movie_mode_ = static_cast<int>(MovieMode::Playing);
+  } else {
+    movie_ = Movie{};
+    movie_.system_id = console_->system().id;
+    movie_.game_name = file_name;
+    movie_.image_crc = image_crc;
+    movie_.image_size = data.size();
+    movie_.clock_time = start->clock;
+    for (const OptionDesc& o : console_->options()) movie_.core_options.emplace_back(o.id, o.value);
+    for (size_t p = 0; p < devices_.size(); ++p) {
+      movie_.devices.push_back(std::max(0, console_->plugged(static_cast<int>(p))));
+      movie_.input_counts.push_back(static_cast<int>(devices_[p].inputs.size()));
+    }
+    movie_.program = std::string("Nukora ") + kNukoraVersion;
+    movie_.created = static_cast<u64>(std::time(nullptr));
+    movie_.frame_rate = console_->frame_rate();
+    movie_length_ = 0;
+    movie_mode_ = static_cast<int>(MovieMode::Recording);
+  }
   return true;
+}
+
+// ---- input recordings ---------------------------------------------------------
+
+u32 Session::state_crc(Console& c) {
+  std::vector<u8> s;
+  c.save_state(s);
+  return crc32(s.data(), s.size());
+}
+
+bool Session::record_movie(const std::string& path, const std::string& author) {
+  if (!has_game()) {
+    message("No game loaded");
+    return false;
+  }
+  MovieStart start;
+  const std::string game = game_path_;
+  if (!load_game(game, &start)) return false;
+  on_core([this, path, author](Console&) {
+    movie_path_ = path;
+    movie_.author = author;
+  });
+  message("Recording from power-on (your own saves are left alone)");
+  return true;
+}
+
+bool Session::play_movie(const std::string& path) {
+  if (!has_game()) {
+    message("Load the recording's game first");
+    return false;
+  }
+  std::vector<u8> file;
+  if (!read_file(path, file)) {
+    error("Cannot open '" + Session::file_name(path) + "'.");
+    return false;
+  }
+  MovieStart start;
+  start.replay = true;
+  std::string err;
+  if (!start.movie.parse(file, err)) {
+    error("Cannot play '" + Session::file_name(path) + "': " + err);
+    return false;
+  }
+  if (console_ && start.movie.system_id != console_->system().id) {
+    error("This recording is of a " + start.movie.system_id + " game (" + start.movie.game_name + ").");
+    return false;
+  }
+  start.clock = start.movie.clock_time;
+  const u64 frames = start.movie.frame_count();
+  const double rate = start.movie.frame_rate;
+  const std::string game = game_path_;
+  if (!load_game(game, &start)) return false;
+  message("Playing the recording: " + Movie::format_time(frames, rate) + " (" + std::to_string(frames) + " frames)");
+  return true;
+}
+
+void Session::stop_movie() {
+  if (movie_mode() == MovieMode::None) return;
+  on_core([this](Console&) {
+    if (movie_mode() == MovieMode::Recording) finish_recording();
+    else message("Replay stopped at " + Movie::format_time(movie_frame_, movie_.frame_rate));
+    movie_mode_ = 0;
+  });
+}
+
+std::string Session::movie_result() const {
+  std::lock_guard<std::mutex> lock(result_mutex_);
+  return movie_result_;
+}
+
+void Session::finish_recording() {
+  if (movie_mode() != MovieMode::Recording) return;
+  movie_mode_ = 0;
+  if (!console_) return;
+  const u64 n = movie_.frame_count();
+  if (movie_.checkpoints.empty() || movie_.checkpoints.back().first != n) movie_.checkpoints.emplace_back(n, state_crc(*console_));
+  if (movie_path_.empty()) return;
+  if (!write_file_safely(movie_path_, movie_.serialize())) {
+    error("Cannot write the recording '" + Session::file_name(movie_path_) + "'.");
+    return;
+  }
+  message("Recording saved: " + Movie::format_time(n, movie_.frame_rate) + " (" + std::to_string(n) + " frames)");
+}
+
+void Session::frame_input(Console& c, std::vector<InputState>& in) {
+  const MovieMode mode = movie_mode();
+  if (mode == MovieMode::Recording) {
+    u16 flags = 0;
+    if (pending_reset_.exchange(false)) {
+      c.reset();
+      flags |= Movie::kReset;
+    }
+    movie_.frames.push_back(static_cast<s16>(flags));
+    for (size_t p = 0; p < movie_.input_counts.size(); ++p)
+      for (int i = 0; i < movie_.input_counts[p]; ++i) movie_.frames.push_back(p < in.size() ? in[p].values[static_cast<size_t>(i)] : 0);
+  } else if (mode == MovieMode::Playing) {
+    const u64 f = movie_frame_;
+    if (f >= movie_length_) return;
+    const s16* row = &movie_.frames[static_cast<size_t>(f) * movie_.stride()];
+    if (static_cast<u16>(row[0]) & Movie::kReset) c.reset();
+    size_t k = 1;
+    for (size_t p = 0; p < movie_.input_counts.size(); ++p) {
+      InputState st{};
+      for (int i = 0; i < movie_.input_counts[p]; ++i) st.values[static_cast<size_t>(i)] = row[k++];
+      if (p < in.size()) in[p] = st;
+    }
+  }
+}
+
+void Session::after_frame(Console& c) {
+  ++frames_run_;
+  const MovieMode mode = movie_mode();
+  if (mode == MovieMode::None) return;
+  const u64 done = ++movie_frame_;  // (frames recorded or replayed so far)
+  if (mode == MovieMode::Recording) {
+    if (done % Movie::kCheckpointFrames == 0) movie_.checkpoints.emplace_back(done, state_crc(c));
+    return;
+  }
+  const auto& cps = movie_.checkpoints;
+  while (next_checkpoint_ < cps.size() && cps[next_checkpoint_].first < done) ++next_checkpoint_;
+  if (next_checkpoint_ < cps.size() && cps[next_checkpoint_].first == done) {
+    if (!movie_drifted_ && state_crc(c) != cps[next_checkpoint_].second) {
+      movie_drifted_ = true;
+      const u64 from = next_checkpoint_ ? cps[next_checkpoint_ - 1].first : 0;
+      message("The replay drifted from the recording between " + Movie::format_time(from, movie_.frame_rate) +
+              " and " + Movie::format_time(done, movie_.frame_rate) + " (frames " + std::to_string(from) + "-" +
+              std::to_string(done) + ")");
+    }
+    ++next_checkpoint_;
+  }
+  if (done >= movie_length_) {
+    movie_mode_ = 0;
+    movie_matched_ = !movie_drifted_;
+    const std::string verdict =
+        movie_drifted_ ? "Replay finished, but it did not match the recording"
+                       : "Replay finished: identical to the recording (" + Movie::format_time(done, movie_.frame_rate) + ")";
+    {
+      std::lock_guard<std::mutex> lock(result_mutex_);
+      movie_result_ = verdict;
+    }
+    message(verdict);
+  }
 }
 
 bool Session::set_cheats(const std::vector<Cheat>& cheats) {
   if (!console_) return cheats.empty();
+  if (movie_mode() != MovieMode::None) {
+    if (!cheats.empty()) message("Cheats are off during a recording or replay");
+    return cheats.empty();
+  }
   std::vector<Console::ReadPatch> reads;
   std::vector<Cheat> ram;
   for (const Cheat& c : cheats) {
@@ -342,6 +547,8 @@ void Session::close() {
     std::lock_guard<std::mutex> lock(thread_mutex_);
     thread_.reset();
   }
+  if (movie_mode() == MovieMode::Recording) finish_recording();
+  movie_mode_ = 0;
   do_flush_saves();
   writer_->wait();
   report_write_failures();
@@ -382,7 +589,7 @@ void Session::flush_saves() {  // (written when this returns)
 }
 
 void Session::do_flush_saves() {
-  if (!has_game() || !console_) return;
+  if (!has_game() || !console_ || saves_frozen_) return;
   for (const MemoryRegion& r : persistent_regions(*console_)) {
     auto it = std::find_if(saves_.begin(), saves_.end(), [&](const SaveFile& f) { return f.region_id == r.id; });
     if (it == saves_.end()) continue;
@@ -407,6 +614,22 @@ std::string Session::data_path(const char* kind, const std::string& name) const 
 std::string Session::firmware_dir() const {
   if (options_.data_dir.empty()) return utf8_string(utf8_path(game_path_).parent_path());
   return utf8_string(utf8_path(options_.data_dir) / "firmware");
+}
+
+std::string Session::recordings_dir() const {
+  return utf8_string(utf8_path(data_path("recordings", "x")).parent_path());
+}
+
+std::string Session::next_recording_path() const {
+  std::string path;
+  for (int n = 1; n < 10000; ++n) {
+    char name[32];
+    std::snprintf(name, sizeof name, "_%03d.nkr", n);
+    path = data_path("recordings", game_name() + name);
+    std::error_code ec;
+    if (!fs::exists(utf8_path(path), ec)) break;
+  }
+  return path;
 }
 
 std::string Session::save_path(const std::string& ext) const { return data_path("saves", game_name() + "." + ext); }
@@ -435,11 +658,19 @@ void Session::import_beside_game() {
 }
 
 void Session::set_input(const InputMapper& input) {
+  if (direct_input_.size() < devices_.size()) direct_input_.resize(devices_.size());
   for (size_t port = 0; port < devices_.size(); ++port) {
     const InputState s = input.state(static_cast<int>(port), devices_[port]);
     if (thread_) thread_->set_input(static_cast<int>(port), s);
-    else if (console_) console_->set_input(static_cast<int>(port), s);
+    else direct_input_[port] = s;  // (given to the console frame by frame in run_step)
   }
+}
+
+void Session::set_port_input(int port, const InputState& state) {
+  if (port < 0) return;
+  if (thread_) return thread_->set_input(port, state);
+  if (direct_input_.size() <= static_cast<size_t>(port)) direct_input_.resize(static_cast<size_t>(port) + 1);
+  direct_input_[static_cast<size_t>(port)] = state;
 }
 
 void Session::set_paused(bool paused) {
@@ -487,7 +718,12 @@ void Session::run_step() {
   if (thread_ || !has_game() || paused_) return;
   const int frames = fast_forward_ ? kFastForwardFactor : 1;
   for (int i = 0; i < frames; ++i) {
+    std::vector<InputState> in = direct_input_;
+    in.resize(devices_.size());
+    frame_input(*console_, in);
+    for (size_t p = 0; p < in.size(); ++p) console_->set_input(static_cast<int>(p), in[p]);
     console_->run_frame();
+    after_frame(*console_);
     if (each_frame) each_frame(*console_);
   }
   apply_ram_cheats();
@@ -524,17 +760,24 @@ void Session::tick(int steps) {
 
 void Session::reset() {
   if (!has_game()) return message("No game loaded");
+  if (movie_mode() == MovieMode::Playing) return message("The replay presses reset itself");
+  if (movie_mode() == MovieMode::Recording) {  // (recorded: done before the next frame)
+    pending_reset_ = true;
+    return message("Reset");
+  }
   on_core([](Console& c) { c.reset(); });
   message("Reset");
 }
 
 void Session::save_state(int slot) {
   if (!has_game()) return message("No game loaded");
+  if (movie_mode() != MovieMode::None) return message("Save states are off during a recording or replay");
   on_core([this, slot](Console&) { do_save_state(slot); });
 }
 
 void Session::load_state(int slot) {
   if (!has_game()) return message("No game loaded");
+  if (movie_mode() != MovieMode::None) return message("Save states are off during a recording or replay");
   on_core([this, slot](Console&) { do_load_state(slot); });
 }
 
