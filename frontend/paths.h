@@ -38,4 +38,9 @@ std::string default_data_dir();
 // the default folder: one given by the player is used as it is.
 std::string adopt_legacy_data_dir(const std::string& data_dir, std::string& note);
 
+// Portable mode: a file named portable.txt beside the program keeps everything
+// in a "data" folder beside it (a USB stick, a folder to carry around). Returns
+// that folder, or "" when there is no portable.txt in `program_dir`.
+std::string portable_data_dir(const std::string& program_dir);
+
 }  // namespace emu::frontend

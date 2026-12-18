@@ -37,9 +37,41 @@ build\frontend\qt\Release\nukora-qt.exe [path\to\game]
   `nukora-qt.exe` (windeployqt), so it starts from Explorer.
 - **Command-line options:** `--fullscreen`, `--stretch`, `--mute`,
   `--set ID=N` (a core option), `--no-pace`, `--data-dir DIR`, `--help`.
+  A `portable.txt` beside the program keeps the data in a `data` folder there.
 - **Your own application icon:** `python tools/make_icon.py your_icon.png` (a
   square PNG, 256x256 or more), then rebuild. The icons live in
   `frontend/qt/icons/` (`nukora.png`, `nukora.ico`).
+
+## Making a release
+
+The version is written once inside of `common/version.h` (`NUKORA_VERSION` and
+`NUKORA_STAGE`); CMake, the program's file details, the package name and the
+release workflow all read it from there.
+
+To build the release zip yourself:
+
+```
+cmake --build build --config Release --parallel
+cmake --install build --config Release --prefix out     (a folder to try: out\nukora-qt.exe)
+cd build && cpack -C Release                            (Nukora-<version>-windows-x64.zip)
+```
+
+The package holds `nukora-qt.exe`, Qt beside it (windeployqt, run on the
+installed copy), the MSVC runtime DLLs, `README.md`, `LICENSE.txt`,
+`THIRD-PARTY-NOTICES.md`, the bundled software's licences in `licenses/`, and
+`docs/release-notes/v<version>.md` as `RELEASE-NOTES.md`.
+
+On GitHub, `.github/workflows/release.yml` does the same when a tag is pushed:
+
+1. Set the version in `common/version.h` and write
+   `docs/release-notes/v<version>.md`.
+2. `git tag v0.5.0-alpha` and `git push origin v0.5.0-alpha` (the tag must match
+   the version, or the workflow stops).
+3. The workflow builds with Qt 6.12.1, runs the tests, packages the zip and
+   opens a draft release with it. Check it then press *Publish*.
+
+"Run workflow" on the Actions tab builds the zip without a release, to try it.
+Releases are unsigned for now.
 
 ## The tests
 

@@ -35,8 +35,13 @@ Nukora does not come with any games. Please play the ones you actually own...
 
 ## Getting started
 
-Downloads you can immediately run are coming with v0.5.0. Until then, Nukora has to be
-built from source: see [CONTRIBUTING.md](CONTRIBUTING.md).
+**Windows:** download the latest `Nukora-...-windows-x64.zip` from the
+Releases page, unzip it anywhere and run `nukora-qt.exe`. There is nothing more to
+install. Nukora isn't signed yet, so Windows SmartScreen is maybe going to warn you
+the first time: just choose *More info*, then *Run anyway*.
+
+**Linux** (and anyone who wants the newest code): build it from source, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 1. Start Nukora and add the folders where your games are (**File > Add a game
    folder...**).
@@ -66,6 +71,10 @@ one folder:
 - Windows: `%APPDATA%\Nukora` (Win+R)
 - Linux: `~/.local/share/Nukora`
 
+**Portable mode:** put an empty file named `portable.txt` next to
+`nukora-qt.exe`, and everything stays in a `data` folder next to the program
+instead (can be quite handy on a USB stick).
+
 If you used Nukora under its working title, *Nemu*, your old folder is moved
 to the new place the first time you start it, so you can keep everything.
 
@@ -89,14 +98,14 @@ Every key and button can be changed in **File > Settings... > Controls**.
 
 | Version | What's in it |
 | --- | --- |
-| **v0.5.0** | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads |
+| **v0.5.0** (current) | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads |
 | v0.6.0 | Game Boy and Game Boy Color |
 | v0.7.0 | A complete visual overhaul of the application; the Super Game Boy and a race mode for speedrunning |
 | v0.8.0 | Game Boy Advance |
 | v0.9.0 | Polish; website and donation page (nothing is gatekept behind a paywall) |
 | **v1.0** | Nintendo 64; more polish and the bugs you report |
 
-Speedrunning is going to be a big part of the whole thing: input recording, runs that replay exactly the same on any computer, and a race mode, so that contests can be run in complete fairness in Nukora.
+Speedrunning is going to be a big part of the whole thing: input recordings that replay exactly the same on any computer (there since v0.5.0), and a race mode, so that contests can be run in complete fairness in Nukora.
 
 ## Contributing
 

@@ -14,3 +14,4 @@ snes/tests/firmware/
 .vscode/
 __pycache__/
 HANDOFF.md
+out/

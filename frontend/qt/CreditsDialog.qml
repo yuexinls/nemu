@@ -28,6 +28,7 @@ Dialog {
 
     contentItem: ColumnLayout {
         spacing: 10
+        Label { text: "Nukora " + Qt.application.version; font.bold: true; font.pixelSize: 18 }
         Label { text: qsTr("Artwork"); font.bold: true }
         Entry {
             objectName: "controllerCredit"

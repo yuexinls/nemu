@@ -59,7 +59,14 @@ target_link_libraries(nukora_qt_ui PUBLIC nukora_sdl_io frontend_lib nes_core Qt
 
 qt_add_executable(nukora_qt main.cpp)
 if(WIN32)
-  target_sources(nukora_qt PRIVATE nukora.rc)  # the .exe's icon (icons/nukora.ico, from tools/make_icon.py)
+  # The .exe's icon (icons/nukora.ico, from tools/make_icon.py) and file details (version).
+  set(NUKORA_ICON ${CMAKE_CURRENT_SOURCE_DIR}/icons/nukora.ico)
+  set(NUKORA_RC_FLAGS 0)
+  if(NUKORA_STAGE)
+    set(NUKORA_RC_FLAGS VS_FF_PRERELEASE)
+  endif()
+  configure_file(nukora.rc.in ${CMAKE_CURRENT_BINARY_DIR}/nukora.rc @ONLY)
+  target_sources(nukora_qt PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/nukora.rc)
 endif()
 set_target_properties(nukora_qt PROPERTIES OUTPUT_NAME nukora-qt WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
 target_link_libraries(nukora_qt PRIVATE nukora_qt_ui nukora_qt_uiplugin)
@@ -150,4 +157,34 @@ if(WIN32)
   else()
     message(WARNING "windeployqt not found: run nukora-qt.exe with Qt's bin folder on the PATH")
   endif()
+endif()
+
+# ---- installing (cmake --install, and the release zip: cpack) ----
+# Windows: everything in one folder (the program, Qt beside it, the MSVC
+# runtime, the documents), to unzip and run. Elsewhere: the usual bin/ and
+# share/doc/nukora/, with the system's Qt.
+if(WIN32)
+  install(TARGETS nukora_qt RUNTIME DESTINATION .)
+  if(NUKORA_WINDEPLOYQT)
+    # Qt beside the installed program; --no-opengl-sw: Qt Quick draws with
+    # Direct3D here, so the 20 MB software OpenGL fallback is not needed.
+    install(CODE "
+      execute_process(COMMAND \"${NUKORA_WINDEPLOYQT}\" --qmldir \"${CMAKE_CURRENT_SOURCE_DIR}\"
+                              --no-translations --no-compiler-runtime --no-opengl-sw
+                              \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/$<TARGET_FILE_NAME:nukora_qt>\"
+                      RESULT_VARIABLE _nukora_deploy)
+      if(_nukora_deploy)
+        message(FATAL_ERROR \"windeployqt failed (\${_nukora_deploy})\")
+      endif()")
+  else()
+    install(CODE "message(FATAL_ERROR \"windeployqt was not found: the installed program would not find Qt\")")
+  endif()
+  # The MSVC runtime (msvcp140.dll, vcruntime140*.dll) beside the program: no
+  # Visual C++ Redistributable to install first.
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)
+  set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)  # (part of Windows 10 and 11)
+  include(InstallRequiredSystemLibraries)
+else()
+  include(GNUInstallDirs)
+  install(TARGETS nukora_qt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 endif()

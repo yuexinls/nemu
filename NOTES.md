@@ -28,6 +28,7 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 12. Library manager | done in the sandbox: central data folder (%APPDATA%\Nukora) with import of old saves, game library (SQLite via Qt SQL, games by SHA-1 without dump header, background scan), list page with snapshots, play time, last played, search, sort, favorites, hidden games, settings remembered; **not yet run on Windows** |
 | 13. Polish | done: PNG screenshots, settings window (remapping, volume, video), box art + names from libretro, cheats (Game Genie, RAM codes) + mods (IPS/BPS per game), RetroAchievements softcore (rcheevos v12.5.0). User-verified on Windows, with the follow-ups (icon, unlock card, screenshots page, library badges, credits, build speed, display sync, achievement lists kept) |
 | Release v0.4.0-alpha | everything to the end of M13 and its follow-ups: docs/release-notes/v0.4.0-alpha.md |
+| Release v0.5.0-alpha (prepared) | the SNES and its chips (M14-M27), the rename, the speedrun groundwork, the distribution build (version in common/version.h, install/CPack zip, portable mode, release workflow): docs/release-notes/v0.5.0-alpha.md |
 | SNES core | planned with the user (M14-M20+): see "SNES plan" below |
 | 14. 65C816 CPU (snes/core/w65816.*) | done; user-verified on Windows (SingleStepTests in ctest) |
 | 15. 5A22 system (snes/core/cpu, ppu, cartridge, snes) | done; user-verified on Windows (all tests pass) |

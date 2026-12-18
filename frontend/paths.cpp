@@ -54,6 +54,14 @@ std::string default_data_dir() {
   return data_dir_named("Nukora");
 }
 
+std::string portable_data_dir(const std::string& program_dir) {
+  if (program_dir.empty()) return {};
+  std::error_code ec;
+  const std::filesystem::path dir = utf8_path(program_dir);
+  if (!std::filesystem::is_regular_file(dir / "portable.txt", ec)) return {};
+  return utf8_string(dir / "data");
+}
+
 std::string adopt_legacy_data_dir(const std::string& data_dir, std::string& note) {
   note.clear();
   if (data_dir.empty() || data_dir != data_dir_named("Nukora")) return data_dir;

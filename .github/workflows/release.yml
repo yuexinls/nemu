@@ -1,0 +1,86 @@
+# Copyright (c) 2026 Nukora
+# This Source Code Form is subject to the terms of the
+# Mozilla Public License, v. 2.0.
+# If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# The Windows release. Push a tag that matches common/version.h:
+#   git tag v0.5.0-alpha && git push origin v0.5.0-alpha
+# and this builds, tests and packages Nukora, then opens a draft release on
+# GitHub with the zip and docs/release-notes/<tag>.md as its text. Look it over
+# and press Publish. "Run workflow" (Actions tab) builds the zip without a
+# release, to try a build first. (Unsigned: Windows SmartScreen warns once.)
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write  # (the draft release)
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version (and check the tag against it)
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path common/version.h -Pattern '^#define NUKORA_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"').Matches[0].Groups[1].Value
+          $s = (Select-String -Path common/version.h -Pattern '^#define NUKORA_STAGE "([a-z]*)"').Matches[0].Groups[1].Value
+          $release = if ($s) { "$v-$s" } else { $v }
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$release") {
+            Write-Error "The tag ${{ github.ref_name }} does not match common/version.h (v$release)"
+            exit 1
+          }
+          "NUKORA_RELEASE=$release" >> $env:GITHUB_ENV
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -B build -A x64 -DNUKORA_BUILD_QT=ON "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        # (Test ROMs and firmware are not in the repository: those tests leave themselves out.)
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package
+        working-directory: build
+        run: cpack -C Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nukora-${{ env.NUKORA_RELEASE }}-windows-x64
+          path: build/Nukora-*.zip
+          if-no-files-found: error
+
+      - name: Release notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $notes = "docs/release-notes/${{ github.ref_name }}.md"
+          if (-not (Test-Path $notes)) { "Nukora ${{ github.ref_name }}" | Out-File -Encoding utf8 build/notes.md; $notes = "build/notes.md" }
+          "NUKORA_NOTES=$notes" >> $env:GITHUB_ENV
+
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: Nukora ${{ github.ref_name }}
+          body_path: ${{ env.NUKORA_NOTES }}
+          files: build/Nukora-*.zip
+          fail_on_unmatched_files: true

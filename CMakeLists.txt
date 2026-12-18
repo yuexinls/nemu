@@ -5,7 +5,24 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 cmake_minimum_required(VERSION 3.16)
-project(nukora LANGUAGES CXX)
+
+# The version lives in common/version.h (the Makefile build needs no CMake).
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/common/version.h _nukora_version_lines REGEX "^#define NUKORA_(VERSION|STAGE) ")
+string(REGEX MATCH "NUKORA_VERSION \"([0-9]+\\.[0-9]+\\.[0-9]+)\"" _ "${_nukora_version_lines}")
+set(NUKORA_VERSION ${CMAKE_MATCH_1})
+string(REGEX MATCH "NUKORA_STAGE \"([a-z]*)\"" _ "${_nukora_version_lines}")
+set(NUKORA_STAGE ${CMAKE_MATCH_1})
+if(NOT NUKORA_VERSION)
+  message(FATAL_ERROR "common/version.h: no NUKORA_VERSION \"x.y.z\" line")
+endif()
+if(NUKORA_STAGE)
+  set(NUKORA_RELEASE ${NUKORA_VERSION}-${NUKORA_STAGE})
+else()
+  set(NUKORA_RELEASE ${NUKORA_VERSION})
+endif()
+
+project(nukora VERSION ${NUKORA_VERSION} LANGUAGES CXX)
+message(STATUS "Nukora ${NUKORA_RELEASE}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -561,4 +578,43 @@ if(NUKORA_BUILD_FRONTEND OR NUKORA_BUILD_QT)
   if(NUKORA_BUILD_QT)
     add_subdirectory(frontend/qt)
   endif()
+endif()
+
+# ---- the release package -------------------------------------------------------
+#   cmake --build build --config Release
+#   cmake --install build --config Release --prefix out    (a folder to run from)
+#   cd build && cpack -C Release                           (Nukora-<version>-windows-x64.zip)
+# The application (Qt) is what is released; the SDL program and the tests stay
+# for development. Licences: LICENSE (Nukora's) and licenses/ (what is bundled),
+# described in THIRD-PARTY-NOTICES.md.
+if(NUKORA_BUILD_QT)
+  if(WIN32)
+    set(NUKORA_DOC_DIR .)
+  else()
+    include(GNUInstallDirs)
+    set(NUKORA_DOC_DIR ${CMAKE_INSTALL_DOCDIR})
+  endif()
+  install(FILES README.md THIRD-PARTY-NOTICES.md DESTINATION ${NUKORA_DOC_DIR})
+  install(FILES LICENSE DESTINATION ${NUKORA_DOC_DIR} RENAME LICENSE.txt)
+  install(DIRECTORY docs/licenses/ DESTINATION ${NUKORA_DOC_DIR}/licenses)
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/docs/release-notes/v${NUKORA_RELEASE}.md)
+    install(FILES docs/release-notes/v${NUKORA_RELEASE}.md DESTINATION ${NUKORA_DOC_DIR} RENAME RELEASE-NOTES.md)
+  endif()
+
+  set(CPACK_PACKAGE_NAME Nukora)
+  set(CPACK_PACKAGE_VENDOR Nukora)
+  set(CPACK_PACKAGE_VERSION ${NUKORA_RELEASE})
+  set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Nukora, an accuracy-first Nintendo console emulator")
+  set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
+  if(WIN32)
+    set(CPACK_GENERATOR ZIP)
+    set(CPACK_SYSTEM_NAME windows-x64)
+  else()
+    set(CPACK_GENERATOR TGZ)
+    string(TOLOWER ${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR} CPACK_SYSTEM_NAME)
+  endif()
+  set(CPACK_PACKAGE_FILE_NAME Nukora-${NUKORA_RELEASE}-${CPACK_SYSTEM_NAME})
+  set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)  # (unzips into a Nukora-<version>-... folder)
+  set(CPACK_STRIP_FILES OFF)
+  include(CPack)
 endif()

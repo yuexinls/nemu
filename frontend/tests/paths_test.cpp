@@ -18,6 +18,19 @@ using namespace emu;
 namespace fs = std::filesystem;
 
 int main() {
+  {  // portable mode: only with a portable.txt beside the program
+    const fs::path dir = fs::temp_directory_path() / "nukora_portable_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    CHECK(frontend::portable_data_dir(dir.string()).empty());
+    CHECK(frontend::portable_data_dir("").empty());
+    { std::ofstream(dir / "portable.txt") << ""; }
+    CHECK(frontend::portable_data_dir(dir.string()) == (dir / "data").string());
+    fs::remove(dir / "portable.txt");
+    fs::create_directories(dir / "portable.txt");  // (a folder of that name is not it)
+    CHECK(frontend::portable_data_dir(dir.string()).empty());
+    fs::remove_all(dir);
+  }
 #if !defined(_WIN32) && !defined(__APPLE__)
   const fs::path root = fs::temp_directory_path() / "nukora_paths_test";
   fs::remove_all(root);

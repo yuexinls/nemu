@@ -38,6 +38,7 @@ using emu::CoreRegistry;
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   QGuiApplication::setApplicationName("Nukora");
+  QGuiApplication::setApplicationVersion(emu::kNukoraRelease);
   QGuiApplication::setWindowIcon(QIcon(":/qt/qml/Nukora/icons/nukora.png"));  // (the .exe's own icon: nukora.rc)  // (no organization: QStandardPaths would add a folder level)
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("Fusion");
 
@@ -51,13 +52,16 @@ int main(int argc, char** argv) {
   const QCommandLineOption set("set", "Core option ID to choice N, e.g. --set mmc3_irq=1.", "ID=N");
   const QCommandLineOption data_dir_opt("data-dir",
                                         "Where Nukora keeps saves, states, screenshots, the library and settings "
-                                        "(default: %APPDATA%\\Nukora on Windows, ~/.local/share/Nukora on Linux).",
+                                        "(default: %APPDATA%\\Nukora on Windows, ~/.local/share/Nukora on Linux; "
+                                        "a \"data\" folder beside the program if a portable.txt file is there).",
                                         "DIR");
   parser.addOptions({fullscreen, stretch, mute, no_pace, set, data_dir_opt});
   parser.addPositionalArgument("game", "The game to start (optional).");
   parser.process(app);
 
   QString data_dir = parser.value(data_dir_opt);
+  if (data_dir.isEmpty())  // portable mode: portable.txt beside the program
+    data_dir = QString::fromStdString(portable_data_dir(QCoreApplication::applicationDirPath().toStdString()));
   std::string adopt_note;
   if (data_dir.isEmpty())  // (the default folder; a pre-rename "Nemu" one moves to it)
     data_dir = QString::fromStdString(adopt_legacy_data_dir(default_data_dir(), adopt_note));
@@ -66,7 +70,7 @@ int main(int argc, char** argv) {
   install_log_file(data_dir);
   if (!adopt_note.empty()) qInfo("data folder: %s", adopt_note.c_str());
   QDir(data_dir).mkpath("firmware");  // (where the player puts chip firmware: dsp1b.rom...)
-  qInfo("Nukora %s, data in %s", Achievements::kVersion, qPrintable(data_dir));
+  qInfo("Nukora %s, data in %s", emu::kNukoraRelease, qPrintable(data_dir));
   Settings settings(QDir(data_dir).filePath("settings.ini"));
 
   Backend::Options options;
