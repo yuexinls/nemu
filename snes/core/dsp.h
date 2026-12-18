@@ -54,6 +54,7 @@ class Dsp {
     int brr_offset = 1;     // the byte in it (1-8)
     int kon_delay = 0;      // samples of key-on start-up left (5 -> 0)
     EnvMode env_mode = Release;
+    u8 pad_mode[3] = {};  // (no padding in a save state: see Archive::io)
     int env = 0;            // 11 bits
     int hidden_env = 0;     // the envelope before clamping (GAIN mode 7 uses it)
     u8 t_envx_out = 0;

@@ -317,10 +317,16 @@ void Achievements::idle() { rc_client_idle(client_); }
 
 void Achievements::doFrame(Console& console) {
   if (!frames_on_) return;
+  const std::vector<MemoryRegion> now = console.memory_regions();
+  std::vector<std::pair<const void*, size_t>> seen;
+  seen.reserve(now.size());
+  for (const MemoryRegion& r : now) seen.emplace_back(r.data, r.size);
+  if (seen != seen_) regions_dirty_ = true;
   if (regions_dirty_.exchange(false)) {
+    seen_ = std::move(seen);
     regions_.clear();
     QString map;
-    for (const MemoryRegion& r : console.memory_regions()) {
+    for (const MemoryRegion& r : now) {
       if (!r.data) continue;
       // RetroAchievements' own address map: the console's for the NES; for the
       // SNES, work RAM from 0 and cartridge RAM from $020000.

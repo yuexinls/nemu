@@ -1137,6 +1137,22 @@ replay-safe in every milestone.
   (a ctest where clang++ exists) finds any new gap from the compiler's layout.
   (`std::has_unique_object_representations` cannot check it: it rejects every
   struct holding a bool.)
+- Across machines (the user's MMX2 run, recorded on Windows/MSVC, replayed on
+  Linux/GCC): the game ran identically, but every checkpoint differed by the same
+  CRC delta. A Windows save state showed why: the 3 padding bytes after
+  `Dsp::Voice::env_mode` (a u8 enum before an int). `voices_[i] = Voice{}` copies
+  a stack temporary: GCC zeroes it whole, MSVC leaves stack leftovers (0x7F) in
+  the padding. Setting those 8 bytes to 0x7F in the Linux state gave the Windows
+  checksum exactly. The gap finder had skipped enum-typed fields; it now sizes
+  enums and fails on any field it cannot size in a struct saved whole.
+  `determinism_test` also fills every heap allocation with a changing byte (heap
+  leftovers), but stack temporaries like this one only the gap finder catches.
+  Recordings made before this fix on MSVC carry the old checksums.
+- Achievements during a recording (found by the user in MMX2): a recording
+  starts from power-on, which builds a new SNES behind the same Console object,
+  and the achievements kept reading the old one's freed memory: false unlocks,
+  and likely the 40 fps drop then. `Achievements::doFrame` now compares the
+  console's memory regions every frame and follows them.
 - Not yet: race mode (v0.7.0, with its UI), the ROM-hash/version checks a
   contest would want beyond the CRC, a recording's own name/author UI.
 

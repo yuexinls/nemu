@@ -31,6 +31,22 @@ PRIM = {"u8": 1, "s8": 1, "bool": 1, "_Bool": 1, "char": 1, "u16": 2, "s16": 2, 
         "long": 8, "unsigned long": 8}
 
 
+ENUM_BASE = {"u8": 1, "s8": 1, "u16": 2, "s16": 2, "u32": 4, "s32": 4, "u64": 8, "s64": 8,
+             "uint8_t": 1, "int8_t": 1, "uint16_t": 2, "int16_t": 2, "uint32_t": 4, "int32_t": 4, "int": 4}
+
+
+def enum_sizes():
+    """Enum name -> size, from the headers (an enum's size is its underlying type's; int if none)."""
+    sizes = {}
+    for d in DIRS + ["common"]:
+        for f in os.listdir(os.path.join(ROOT, d)):
+            if f.endswith(".h"):
+                text = open(os.path.join(ROOT, d, f), encoding="utf-8").read()
+                for name, base in re.findall(r"enum (?:class |struct )?(\w+)\s*(?::\s*([\w:]+))?\s*\{", text):
+                    sizes[name] = ENUM_BASE.get(base.split("::")[-1], 4) if base else 4
+    return sizes
+
+
 def headers():
     for d in DIRS:
         for f in sorted(os.listdir(os.path.join(ROOT, d))):
@@ -84,15 +100,17 @@ def parse(dump):
     return recs
 
 
-def type_size(recs, ty):
+def type_size(recs, ty, enums):
     ty = ty.strip()
     m = re.match(r"(.*)\[(\d+)\]$", ty)
     if m:
-        inner = type_size(recs, m.group(1))
+        inner = type_size(recs, m.group(1), enums)
         return None if inner is None else inner * int(m.group(2))
     ty = re.sub(r"^(const |struct |class |enum |union |typename )", "", ty)
     if ty in PRIM:
         return PRIM[ty]
+    if ty.split("::")[-1] in enums:
+        return enums[ty.split("::")[-1]]
     for name, (size, _) in recs.items():
         if name == ty or name.endswith("::" + ty):
             return size
@@ -117,6 +135,7 @@ def saved_whole():
 def main():
     recs = parse(layouts())
     whole = saved_whole()
+    enums = enum_sizes()
     # The struct type of each member saved whole (a struct, an array of them, or a std::array).
     saved_types = set()
     for name, (_, fields) in recs.items():
@@ -139,19 +158,22 @@ def main():
         if not name.startswith("emu::") or "(unnamed" in name:
             continue
         gaps = []
+        saved = name in saved_types
         for i, (off, desc) in enumerate(fields):
             if "(base)" in desc or "(primary base)" in desc or "vtable" in desc:
                 continue
             ty, _, member = desc.rpartition(" ")
-            s = type_size(recs, ty)
+            s = type_size(recs, ty, enums)
             if s is None:
+                if saved:  # (a struct saved whole must be checkable to the last field)
+                    gaps.append(f"cannot size {member} ({ty})")
                 continue
             end = fields[i + 1][0] if i + 1 < len(fields) else size
             if off + s < end:
                 gaps.append(f"{end - off - s} after {member}")
         if not gaps:
             continue
-        if name in saved_types:
+        if saved:
             bad += 1
             print(f"SAVED WHOLE, HAS PADDING: {name}: {', '.join(gaps)}")
     print("no padding in structs saved whole" if not bad else f"{bad} struct(s) to fix")

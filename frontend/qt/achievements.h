@@ -127,6 +127,11 @@ class Achievements : public QObject {
   bool has_game_ = false;                // a game was handed to rc_client (GUI thread)
   std::atomic<bool> regions_dirty_{true};
   std::vector<Region> regions_;
+  // The console's memory as last seen (pointer, size per region): checked every
+  // frame, because a reload (a recording or replay starting from power-on, a
+  // restart) builds a new console behind the same Console object, and memory
+  // read through stale pointers is freed memory (garbage: false unlocks).
+  std::vector<std::pair<const void*, size_t>> seen_;
   std::atomic<bool> nes_mirrors_{false};
   std::atomic<bool> snes_map_{false};  // RetroAchievements' SNES address map (doFrame)
 };

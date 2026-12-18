@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,24 @@
 #include "testcore/testcore.h"
 
 using namespace emu;
+
+// Every allocation here starts filled with a different byte, as memory on
+// another machine would hold different leftovers: a byte of a console that is
+// never written (padding inside a struct saved whole) then differs between the
+// runs instead of happening to be 0 in both.
+namespace {
+unsigned char g_fill = 0x5A;
+}
+
+void* operator new(std::size_t n) {
+  void* p = std::malloc(n ? n : 1);
+  if (!p) throw std::bad_alloc();
+  g_fill = static_cast<unsigned char>(g_fill * 5 + 0x3B);
+  std::memset(p, g_fill | 1, n);
+  return p;
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 

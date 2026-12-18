@@ -16,6 +16,8 @@
 #include <QTest>
 #include <QUrlQuery>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 
 #include "common/tests/test_util.h"
 #include "frontend/qt/achievements.h"
@@ -127,8 +129,25 @@ int main(int argc, char** argv) {
     QCoreApplication::processEvents();
   }
   CHECK(server.award_for.isEmpty());
-  for (int i = 0; i < 3; ++i) {
+  // The memory moves (a reload builds the console anew behind the same Console
+  // object: a recording or replay starting): what the old place holds no longer counts.
+  nes::Nes moved;
+  {
+    std::ifstream f(game, std::ios::binary);
+    const std::vector<u8> rom((std::istreambuf_iterator<char>(f)), {});
+    std::string err;
+    CHECK(moved.load(rom.data(), rom.size(), err));
+  }
+  moved.bus().write(0x10, 0);
+  session.each_frame = [&](Console&) { a.doFrame(moved); };
+  for (int i = 0; i < 5; ++i) {
     con.bus().write(0x10, 90);
+    session.run_step();
+    QCoreApplication::processEvents();
+  }
+  CHECK(server.award_for.isEmpty() && unlocks.count() == 0);
+  for (int i = 0; i < 3; ++i) {
+    moved.bus().write(0x10, 90);
     session.run_step();
   }
   CHECK(wait_for([&] { return server.award_for == "1001"; }));  // reported to the server
