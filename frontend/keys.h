@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -15,7 +15,7 @@
 namespace emu::frontend {
 
 // ENTRY(enumerator, label)
-#define NEMU_KEYS(ENTRY) \
+#define NUKORA_KEYS(ENTRY) \
   ENTRY(Unknown, "Unknown") \
   ENTRY(Up, "Up") \
   ENTRY(Down, "Down") \
@@ -114,7 +114,7 @@ namespace emu::frontend {
   ENTRY(KeypadDivide, "Keypad /") \
   ENTRY(KeypadPeriod, "Keypad .") \
 
-#define NEMU_PAD_BUTTONS(ENTRY) \
+#define NUKORA_PAD_BUTTONS(ENTRY) \
   ENTRY(Unknown, "Unknown") \
   ENTRY(South, "South (A on Xbox, Cross on PlayStation)") \
   ENTRY(East, "East (B on Xbox, Circle)") \
@@ -131,10 +131,10 @@ namespace emu::frontend {
   ENTRY(LeftStick, "Left Stick (click)") \
   ENTRY(RightStick, "Right Stick (click)") \
 
-#define NEMU_ENUMERATOR(name, label) name,
-enum class Key { NEMU_KEYS(NEMU_ENUMERATOR) Count_ };
-enum class PadButton { NEMU_PAD_BUTTONS(NEMU_ENUMERATOR) Count_ };
-#undef NEMU_ENUMERATOR
+#define NUKORA_ENUMERATOR(name, label) name,
+enum class Key { NUKORA_KEYS(NUKORA_ENUMERATOR) Count_ };
+enum class PadButton { NUKORA_PAD_BUTTONS(NUKORA_ENUMERATOR) Count_ };
+#undef NUKORA_ENUMERATOR
 
 enum class PadAxis { LeftX, LeftY, RightX, RightY, TriggerLeft, TriggerRight, Count_ };
 

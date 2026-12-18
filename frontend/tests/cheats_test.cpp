@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
   }
   // A Session: RAM cheats hold their value every frame; a new game drops cheats;
   // mods are applied in order at load; a bad mod refuses the load.
-  const fs::path dir = fs::temp_directory_path() / "nemu_cheats_test";
+  const fs::path dir = fs::temp_directory_path() / "nukora_cheats_test";
   fs::remove_all(dir);
   fs::create_directories(dir);
   const std::string game = (dir / "game.nes").string();

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -8,7 +8,7 @@
 // file between them (as the frontend's .srm and .rtc), with buttons pressed
 // on each boot; then checks the last frame's CRC.
 //
-// For the user's own games (not in Nemu): Tengai Makyou Zero's first start
+// For the user's own games (not in Nukora): Tengai Makyou Zero's first start
 // is the SPC7110 check program (A: run it; power cycle), "backup broken"
 // (B: set it up; power cycle), then its clock-setting screen.
 //

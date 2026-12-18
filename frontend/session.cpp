@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -416,7 +416,7 @@ std::string Session::state_path(int slot) const {
 }
 
 // The first time a game is played with the data folder, copy its files from
-// beside the game (where Nemu kept them before M12). Copied, not moved: the
+// beside the game (where Nukora kept them before M12). Copied, not moved: the
 // game's folder may be read-only, and nothing is lost if anything goes wrong.
 void Session::import_beside_game() {
   if (!options_.organized || !options_.import_beside_game || options_.data_dir.empty()) return;

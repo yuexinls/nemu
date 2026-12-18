@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -54,7 +54,7 @@ int main() {
     std::string error;
     CHECK(cart.load(with_copier, error));
     CHECK(cart.map() == Cartridge::Map::LoRom && cart.fast_rom() && cart.region() == Region::Pal);
-    CHECK(cart.title() == "NEMU SYSTEM TEST" && cart.sram().size() == 8192 && cart.rom().size() == 0x20000);
+    CHECK(cart.title() == "NUKORA SYSTEM TEST" && cart.sram().size() == 8192 && cart.rom().size() == 0x20000);
     // The same program as HiROM: header at $FFC0, reset vector in bank 0's upper half.
     std::vector<u8> hi(0x20000, 0);
     for (int i = 0; i < 0x40; ++i) hi[0xFFC0 + i] = b.rom[0x7FC0 + i];

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -9,7 +9,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Nemu
+import Nukora
 
 Dialog {
     id: dialog
@@ -77,7 +77,7 @@ Dialog {
                     Label { Layout.fillWidth: true; text: modelData.title; font.bold: true; elide: Text.ElideRight }
                     Label { Layout.fillWidth: true; text: modelData.description; wrapMode: Text.WordWrap; opacity: 0.75 }
                     Label { visible: modelData.progress !== ""; text: modelData.progress; opacity: 0.6; font.pixelSize: 11 }
-                    Label { visible: modelData.disabled === true; text: qsTr("Cannot unlock in Nemu yet (unsupported)"); color: "#c0392b"; font.pixelSize: 11 }
+                    Label { visible: modelData.disabled === true; text: qsTr("Cannot unlock in Nukora yet (unsupported)"); color: "#c0392b"; font.pixelSize: 11 }
                 }
                 Label {
                     text: (modelData.unlocked ? "✓  " : "") + qsTr("%1 pts").arg(modelData.points)

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -12,7 +12,7 @@
 namespace emu::frontend {
 
 Network::Network() : worker_(new QObject) {
-  thread_.setObjectName(QStringLiteral("nemu-network"));
+  thread_.setObjectName(QStringLiteral("nukora-network"));
   worker_->moveToThread(&thread_);
   QObject::connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
   thread_.start();

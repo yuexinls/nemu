@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -117,7 +117,7 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
         out.push_back(c);
         continue;
       }
-      error = "'" + p + "' is not a code Nemu knows" +
+      error = "'" + p + "' is not a code Nukora knows" +
               (system_id == "nes"    ? " (Game Genie: 6 or 8 letters)"
                : system_id == "snes" ? " (Game Genie: XXXX-XXXX; Pro Action Replay: 8 hex digits)"
                                      : "");

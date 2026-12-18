@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -43,7 +43,7 @@ bool under(const QString& path, const QString& folder) {
 
 Library::Library(const CoreRegistry& registry, const QString& data_dir, QObject* parent)
     : QObject(parent), registry_(registry), data_dir_(data_dir),
-      connection_("nemu_library_" + QUuid::createUuid().toString(QUuid::WithoutBraces)) {}
+      connection_("nukora_library_" + QUuid::createUuid().toString(QUuid::WithoutBraces)) {}
 
 Library::~Library() {
   cancel_ = true;
@@ -70,7 +70,7 @@ bool Library::open(QString* error) {
   q.exec("PRAGMA user_version");
   const int version = q.next() ? q.value(0).toInt() : 0;
   if (version > kSchemaVersion) {
-    if (error) *error = "The game library was made by a newer Nemu.";
+    if (error) *error = "The game library was made by a newer Nukora.";
     db.close();
     return false;
   }
@@ -623,7 +623,7 @@ QString Library::addMod(const QString& hash, const QString& source) {
   QString target = QDir(dir).filePath(src.fileName());
   for (int n = 2; QFileInfo::exists(target); ++n)  // a second patch of the same name
     target = QDir(dir).filePath(src.completeBaseName() + " (" + QString::number(n) + ")." + src.suffix());
-  if (!QFile::copy(src.absoluteFilePath(), target)) return "Cannot copy " + src.fileName() + " into Nemu's data folder";
+  if (!QFile::copy(src.absoluteFilePath(), target)) return "Cannot copy " + src.fileName() + " into Nukora's data folder";
   QSqlQuery q(QSqlDatabase::database(connection_));
   q.prepare("INSERT INTO mods(hash, file, enabled, position) "
             "VALUES(?, ?, 1, (SELECT IFNULL(MAX(position), 0) + 1 FROM mods WHERE hash = ?))");

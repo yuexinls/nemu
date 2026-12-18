@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -25,7 +25,7 @@ namespace emu::frontend {
 // RetroAchievements through rcheevos' rc_client, in softcore mode only: an
 // emulator RetroAchievements has not approved gets hardcore unlocks turned into
 // softcore by the server anyway (hardcore approval needs, among others, six
-// months of public availability). Nemu identifies itself as "Nemu/<version>".
+// months of public availability). Nukora identifies itself as "Nukora/<version>".
 //
 // Threads: login, game loading, lists and network replies on the GUI thread;
 // doFrame() on the emulation thread after every frame (it reads the game's
@@ -88,7 +88,7 @@ class Achievements : public QObject {
   void doFrame(Console& console);
 
   // [{id, title, description, points, unlocked, badge, progress}], unlocked first.
-  void logAchievements() const;  // (to nemu.log: each achievement and its state)
+  void logAchievements() const;  // (to nukora.log: each achievement and its state)
   Q_INVOKABLE QVariantList achievementList() const;
 
  signals:

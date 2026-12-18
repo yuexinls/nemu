@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -204,7 +204,7 @@ bool apply_bps(std::vector<u8>& rom, const std::vector<u8>& patch, std::string& 
 bool apply_patch(std::vector<u8>& rom, const std::vector<u8>& patch, std::string& error) {
   if (patch.size() >= 4 && std::memcmp(patch.data(), "BPS1", 4) == 0) return apply_bps(rom, patch, error);
   if (patch.size() >= 5 && std::memcmp(patch.data(), "PATCH", 5) == 0) return apply_ips(rom, patch, error);
-  error = "unknown patch format (Nemu reads IPS and BPS)";
+  error = "unknown patch format (Nukora reads IPS and BPS)";
   return false;
 }
 

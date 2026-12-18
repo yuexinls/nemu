@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -43,7 +43,7 @@ void register_cores(CoreRegistry& registry) {
   CoreEntry test;
   test.info = testcore::TestConsole().system();
   test.probe = [](const u8* data, size_t size, const std::string& name) {
-    if (size >= 8 && std::memcmp(data, "NEMUTEST", 8) == 0) return 2;
+    if (size >= 8 && std::memcmp(data, "NUKOTEST", 8) == 0) return 2;
     return CoreRegistry::extension(name) == "ntest" ? 1 : 0;
   };
   test.create = [] { return std::unique_ptr<Console>(new testcore::TestConsole()); };

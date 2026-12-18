@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -41,7 +41,7 @@
 #include "snes/tests/snes_rom_builder.h"
 #include "frontend/qt/qt_keys.h"
 
-Q_IMPORT_QML_PLUGIN(NemuPlugin)  // the static QML module "Nemu"
+Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML module "Nukora"
 
 using namespace emu::frontend;
 using emu::CoreRegistry;
@@ -208,14 +208,14 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
                                {"settings", QVariant::fromValue(&settings)},
                                {"achievements", QVariant::fromValue(&achievements)},
                                {"screenshots", QVariant::fromValue(&screenshots)}});
-  engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
+  engine.load(QUrl("qrc:/qt/qml/Nukora/Main.qml"));
   CHECK(engine.rootObjects().size() == 1);
   if (engine.rootObjects().isEmpty()) return;
   auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
   CHECK(QTest::qWaitForWindowExposed(window));
   window->requestActivate();
   CHECK(QTest::qWaitForWindowActive(window));
-  CHECK(window->title() == "Nemu - Library");
+  CHECK(window->title() == "Nukora - Library");
   auto* list = window->findChild<QQuickItem*>("gameList");
   auto* view = window->findChild<EmulatorView*>("view");
   CHECK(list && view && list->isVisible() && !view->isVisible());
@@ -232,7 +232,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   list->forceActiveFocus();
   QTest::keyClick(window, Qt::Key_Return);  // play the selected game
   CHECK(wait_for([&] { return backend.hasGame(); }));
-  CHECK(wait_for([&] { return window->title().startsWith("Nemu - Nestest (World)"); }));
+  CHECK(wait_for([&] { return window->title().startsWith("Nukora - Nestest (World)"); }));
   CHECK(view->isVisible() && view->hasActiveFocus());
   QTest::keyClick(window, Qt::Key_F5);
   CHECK(wait_for([&] { return QFile::exists(data + "/states/nes/Nestest (World).state1"); }));
@@ -269,7 +269,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   backend.setVolume(40);
   CHECK(settings.intValue("audio/volume", 0) == 40 && backend.session().volume() == 40);
 
-  // Remapping by capture: K becomes A (X stays), P is refused (Nemu's pause key),
+  // Remapping by capture: K becomes A (X stays), P is refused (Nukora's pause key),
   // Esc cancels; a gamepad button moves from Y to B. All remembered.
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
@@ -347,7 +347,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(backend.input().held(0, emu::Role::A));
   QTest::keyRelease(window, Qt::Key_K);
   // The unlock card: badge, title, points; then it goes.
-  CHECK(!QIcon(":/qt/qml/Nemu/icons/nemu.png").isNull());  // (the window icon resource)
+  CHECK(!QIcon(":/qt/qml/Nukora/icons/nukora.png").isNull());  // (the window icon resource)
   {
     QImage badge_img(64, 64, QImage::Format_RGB32);
     badge_img.fill(QColor(200, 60, 60));
@@ -430,7 +430,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     f.close();
     CHECK(library.addMod(backend.gameHash(), dir.filePath("notes.txt")).contains("IPS or BPS"));
     CHECK(library.addMod(backend.gameHash(), ips).isEmpty());
-    CHECK(QFile::exists(data + "/mods/" + backend.gameHash() + "/hack.ips"));  // Nemu's copy
+    CHECK(QFile::exists(data + "/mods/" + backend.gameHash() + "/hack.ips"));  // Nukora's copy
     backend.restartGame();
     auto* nes = dynamic_cast<emu::nes::Nes*>(backend.session().console());
     CHECK(nes && nes->bus().read(0xC000) == 0x77);
@@ -451,7 +451,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
 
   QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);  // back to the library
   CHECK(!backend.hasGame());
-  CHECK(window->title() == "Nemu - Library");
+  CHECK(window->title() == "Nukora - Library");
   CHECK(list->isVisible() && !view->isVisible());
   CHECK(games.data(games.index(0), GameListModel::SecondsRole).toLongLong() >= 1);
   CHECK(games.data(games.index(0), GameListModel::LastPlayedTextRole).toString() == "Today");
@@ -564,7 +564,7 @@ int main(int argc, char** argv) {
   QQmlApplicationEngine engine;
   engine.addImportPath("qrc:/qt/qml");
   engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)}});
-  engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
+  engine.load(QUrl("qrc:/qt/qml/Nukora/Main.qml"));
   CHECK(engine.rootObjects().size() == 1);
   if (engine.rootObjects().isEmpty()) return test_exit_code("qt_shell_test");
   auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
@@ -576,7 +576,7 @@ int main(int argc, char** argv) {
   CHECK(QTest::qWaitForWindowExposed(window));
   window->requestActivate();  // shortcuts and keys need the focus
   CHECK(QTest::qWaitForWindowActive(window));
-  CHECK(window->title() == "Nemu");
+  CHECK(window->title() == "Nukora");
   CHECK(window->activeFocusItem() == view);
 
   // Load and let it run: the picture fills the view's height at 3x.
@@ -584,7 +584,7 @@ int main(int argc, char** argv) {
   CHECK(backend.hasGame() && backend.gameName() == "game");
   CHECK(backend.systemName() == "Nintendo Entertainment System");
   CHECK(wait_for([&] { return backend.frame().serial > 30; }));
-  CHECK(wait_for([&] { return window->title().startsWith("Nemu - game"); }));
+  CHECK(wait_for([&] { return window->title().startsWith("Nukora - game"); }));
   CHECK(view->pictureRect() == QRectF(16, 0, 768, 720));
   CHECK(!backend.displaySync());  // the software renderer has no vsync: the emulation keeps its own time
 

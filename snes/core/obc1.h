@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -21,7 +21,7 @@ namespace emu::snes {
 // (table + $200 + n/4, at bit 2*(n%4)). Everything else, the registers too,
 // is plain RAM; at power-on the chip takes its settings from what the RAM
 // holds at $1FF5/$1FF6 (read at its first access, so a battery file copied
-// in after power-on counts). Behaviour as bsnes; Nemu's own code.
+// in after power-on counts). Behaviour as bsnes; Nukora's own code.
 class Obc1 {
  public:
   explicit Obc1(std::vector<u8>& ram) : ram_(ram) {}

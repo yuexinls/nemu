@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -13,7 +13,7 @@
 namespace emu::testcore {
 
 namespace {
-constexpr char kMagic[8] = {'N', 'E', 'M', 'U', 'T', 'E', 'S', 'T'};
+constexpr char kMagic[8] = {'N', 'U', 'K', 'O', 'T', 'E', 'S', 'T'};
 constexpr u32 kStateMagic = 0x54534554;  // "TEST"
 constexpr u32 kStateVersion = 1;
 enum PadInput { Fire = 0, StickX = 1, StickY = 2 };
@@ -22,13 +22,13 @@ enum PadInput { Fire = 0, StickX = 1, StickY = 2 };
 TestConsole::TestConsole() : pixels_(static_cast<size_t>(2 * kWidth) * (2 * kHeight)) {}
 
 const SystemInfo& TestConsole::system() const {
-  static const SystemInfo info{"test", "Nemu test console", {"ntest"}, 1.0};
+  static const SystemInfo info{"test", "Nukora test console", {"ntest"}, 1.0};
   return info;
 }
 
 bool TestConsole::load(const u8* data, size_t size, std::string& error) {
   if (size < 16 || std::memcmp(data, kMagic, 8) != 0) {
-    error = "not a test-console file (no NEMUTEST signature)";
+    error = "not a test-console file (no NUKOTEST signature)";
     return false;
   }
   if (data[8] != 1) {

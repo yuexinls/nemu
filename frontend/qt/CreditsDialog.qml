@@ -1,10 +1,10 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Credits: the artwork Nemu uses (with the attribution its licence asks for)
+// Credits: the artwork Nukora uses (with the attribution its licence asks for)
 // and the software it is built on. Links open in the browser.
 import QtQuick
 import QtQuick.Controls
@@ -58,7 +58,7 @@ Dialog {
         Entry {
             Layout.topMargin: 6
             opacity: 0.7
-            text: "Nemu is licensed under the <a href=\"https://mozilla.org/MPL/2.0/\">Mozilla Public License 2.0</a>."
+            text: "Nukora is licensed under the <a href=\"https://mozilla.org/MPL/2.0/\">Mozilla Public License 2.0</a>."
         }
     }
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -436,9 +436,9 @@ void Backend::bindCaptured(Key k, PadButton button) {
 
 bool Backend::eventFilter(QObject* watched, QEvent* event) {
   if (capture_role_ < 0) return QObject::eventFilter(watched, event);
-  if (event->type() == QEvent::Shortcut) {  // a key of Nemu's own (P, F5...)
+  if (event->type() == QEvent::Shortcut) {  // a key of Nukora's own (P, F5...)
     const auto* se = static_cast<QShortcutEvent*>(event);
-    emit message(se->key().toString(QKeySequence::NativeText) + " is one of Nemu's own keys: choose another");
+    emit message(se->key().toString(QKeySequence::NativeText) + " is one of Nukora's own keys: choose another");
     return true;
   }
   if (event->type() == QEvent::ShortcutOverride) return false;  // let the shortcut system decide
@@ -456,7 +456,7 @@ bool Backend::eventFilter(QObject* watched, QEvent* event) {
     return true;
   }
   if (const char* what = reserved_key(k)) {
-    emit message(QString::fromUtf8(key_label(k)) + " is Nemu's " + what + " key: choose another");
+    emit message(QString::fromUtf8(key_label(k)) + " is Nukora's " + what + " key: choose another");
     return true;
   }
   bindCaptured(k, PadButton::Unknown);

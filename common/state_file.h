@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -9,7 +9,7 @@
 // frontend (or a library view) can tell which system and game a state belongs
 // to, when it was made, and show a thumbnail, without loading it.
 //
-//   "NEMUSTAT"  u32 format(1)  u8 id_len  id[id_len]  u64 unix_time
+//   "NUKOSTAT" (or "NEMUSTAT": states from before the rename, read too)  u32 format(1)  u8 id_len  id[id_len]  u64 unix_time
 //   u16 thumb_w  u16 thumb_h  thumb_w*thumb_h * 3 bytes RGB   u32 payload_len  payload
 // Little-endian throughout.
 #include <string>

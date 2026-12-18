@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -110,12 +110,12 @@ int main(int, char**) {
   // --- BPS: every command kind, checksums ---
   {
     const std::vector<u8> source = bytes("Hello, world! Hello!");
-    std::vector<u8> target = bytes("Hello, Nemu! ");
-    // "Hello, " from the source, "Nemu! " literally, then "Hello!" copied from
+    std::vector<u8> target = bytes("Hello, Nukora! ");
+    // "Hello, " from the source, "Nukora! " literally, then "Hello!" copied from
     // source offset 14, then "lo!lo!" by a target copy overlapping itself.
     Bps b;
     b.source_read(7);
-    b.target_read(bytes("Nemu! "));
+    b.target_read(bytes("Nukora! "));
     b.copy(2, 6, 14);                            // source copy: rel 0 -> 14
     target.insert(target.end(), source.begin() + 14, source.end());
     b.copy(3, 6, static_cast<s64>(target.size()) - 3);  // target copy from 3 back, 6 bytes (overlapping)

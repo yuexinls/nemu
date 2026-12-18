@@ -1,10 +1,10 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Nemu desktop frontend: command line + wiring. All behaviour is in frontend/app.cpp.
+// Nukora desktop frontend: command line + wiring. All behaviour is in frontend/app.cpp.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +20,7 @@ namespace {
 
 void usage(const char* argv0) {
   std::printf(
-      "Nemu - Nintendo console emulator (NES; more systems to come)\n"
+      "Nukora - Nintendo console emulator (NES; more systems to come)\n"
       "\n"
       "usage: %s [options] [game.nes]\n"
       "  --scale N       initial window size = N x 256x240 (default 3)\n"
@@ -31,7 +31,7 @@ void usage(const char* argv0) {
       "  --set ID=N      core option ID to choice N, e.g. --set mmc3_irq=1\n"
       "  --threaded      run the console on its own thread (experimental)\n"
       "  --data-dir DIR  where saves, states and screenshots go\n"
-      "                  (default: %%APPDATA%%\\Nemu on Windows, ~/.local/share/Nemu on Linux)\n"
+      "                  (default: %%APPDATA%%\\Nukora on Windows, ~/.local/share/Nukora on Linux)\n"
       "  --help\n"
       "\n"
       "You can also drop a .nes file onto the window.\n"

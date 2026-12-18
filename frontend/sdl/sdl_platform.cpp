@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -78,7 +78,7 @@ SdlPlatform::SdlPlatform(const Config& config) {
     throw std::runtime_error(std::string("SDL_Init failed: ") + SDL_GetError());
 
   const int scale = config.scale < 1 ? 1 : config.scale;
-  window_ = SDL_CreateWindow("Nemu", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * scale, 240 * scale,
+  window_ = SDL_CreateWindow("Nukora", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 256 * scale, 240 * scale,
                              SDL_WINDOW_RESIZABLE);
   if (!window_) {
     const std::string err = SDL_GetError();
@@ -218,7 +218,7 @@ void SdlPlatform::toggle_fullscreen() {
 }
 
 void SdlPlatform::show_error(const std::string& message) {
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nemu", message.c_str(), window_);
+  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nukora", message.c_str(), window_);
 }
 
 // ---- sound -----------------------------------------------------------------

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -39,7 +39,7 @@ bool contains(const std::string& s, const std::string& part) { return s.find(par
 struct Env {
   fs::path dir;
   Env() {
-    dir = fs::temp_directory_path() / ("nemu_app_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    dir = fs::temp_directory_path() / ("nukora_app_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir / "data");
   }
   ~Env() { std::error_code ec; fs::remove_all(dir, ec); }

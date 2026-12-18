@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -340,7 +340,7 @@ int main(int, char**) {
     // Without its chip select, nothing.
     CHECK(g.r(0x4841) == 0);
 
-    // The .rtc file: the clock goes on while Nemu is closed.
+    // The .rtc file: the clock goes on while Nukora is closed.
     write(g, 0, {0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 7, 2, 5});  // 10:00:00 on (20)27-01-01, a Friday
     write(g, 1, {0x08});                                     // (and the battery flag, which is kept)
     const std::vector<u8> file(g.s->spc7110()->rtc().file(), g.s->spc7110()->rtc().file() + EpsonRtc::kFileSize);

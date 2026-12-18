@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -33,7 +33,7 @@ namespace emu::snes {
 // - The RTC-4513 ($4840-$4842): epson_rtc.h.
 //
 // Following bsnes (byuu's rewrite of the decompressor after neviksti's
-// reverse engineering) in behaviour; Nemu's own code. Decompression is
+// reverse engineering) in behaviour; Nukora's own code. Decompression is
 // instant (the status bit is ready at once).
 class Spc7110 {
  public:

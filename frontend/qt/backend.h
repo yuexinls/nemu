@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -150,7 +150,7 @@ class Backend : public QObject {
   Q_INVOKABLE void resetBindings();
   Q_INVOKABLE void clearBinding(int role, bool pad);
   // The next key pressed (pad: gamepad button) is added to the role, and taken
-  // from any other role. Esc cancels. Nemu's own keys (F5, P...) are refused.
+  // from any other role. Esc cancels. Nukora's own keys (F5, P...) are refused.
   Q_INVOKABLE void startCapture(int role, bool pad);
   Q_INVOKABLE void cancelCapture();
   void setBindings(const Bindings& b);

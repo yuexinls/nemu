@@ -1,153 +1,105 @@
-# Nemu
+# Nukora
 
-An accuracy-first emulator in C++20 for Nintendo consoles, verified against
-test ROMs. It runs NES games, and SNES games (`.sfc`/`.smc`), including those with a
-Super FX, SA-1, S-DD1, SPC7110, OBC-1, CX4, ST010/ST011 or DSP-1 to DSP-4 chip
-in the cartridge (the DSPs, the CX4 and the ST010/ST011 need their firmware file
-in Nemu's firmware folder); games with other chips (ST018, S-RTC, Super Game
-Boy, ...) are refused by name. The Game Boy comes next, then the GBA and the N64.
+Nukora is a completely free, open-source emulator for Nintendo consoles that focuses on accuracy above everything else: games should behave the way they do on real hardware, down to even the weirdest timing tricks some of them rely on. Every part of it is checked against test programs written for the original consoles.
 
-Also, most of the emulator code is 95% vibed by Claude so… yeah.
+The name blends three ideas: luck (運, *un*), fortune (福, *fuku*) and the sky
+(空, *sora*), a little bit of a nod to the usual reading of "Nintendo" (*leave luck to heaven*)
 
-## Run the tests
-```
-cmake -B build
-cmake --build build --config Debug
-ctest --test-dir build -C Debug --output-on-failure
-```
-After extracting a new zip over an old tree, **delete `build/` first** (see NOTES.md).
-Test ROMs are not included (their tests are skipped when missing). Put the
-`.nes` files, flat, in `nes/tests/roms/blargg/` (CPU suite), `blargg2/` (PPU
-suite), `blargg3/` (mmc3_test) and `holymapperel/` (Holy Mapperel's `testroms`).
-The accuracy-pass suites go in `nes/tests/roms/blargg4/<suite name>/`, one
-folder per nes-test-roms suite, with any `rom_singles` moved up into it.
+## What it plays
 
-The SNES CPU (65C816) is checked against Tom Harte's SingleStepTests, 2.6 GB
-of JSON that are not included either. To run them (about 15 s in Release):
-```
-git clone --depth 1 https://github.com/SingleStepTests/65816 snes/tests/data/65816
-cmake -B build
-```
-(or point `-DNEMU_65816_TESTS_DIR=` at another copy's `v1` folder). The SPC700's
-suite (81 MB) works the same way:
-```
-git clone --depth 1 https://github.com/SingleStepTests/spc700 snes/tests/data/spc700
-```
+| Console | Status |
+|---|---|
+| **NES / Famicom** | Most of the licensed library (`.nes`) |
+| **SNES / Super Famicom** | Almost the whole library (`.sfc`, `.smc`), including games with extra chips in the cartridge, like Star Fox, Star Ocean, Mega Man X2 and X3 or Tengai Makyou Zero. Some super rare add-ons (the Super Game Boy, Satellaview, Sufami Turbo and two rare chips) aren't supported yet |
+| Game Boy / Game Boy Color | Next (v0.6.0) |
+| Game Boy Advance, Nintendo 64 | Later (see the roadmap below) |
 
-SNES test ROMs (not included) go in `snes/tests/roms/`: gilyon's
-`cputest-basic.sfc` and `cputest-full.sfc` in `cputest/` and `spctest.sfc` in
-`spctest/` (from the releases of github.com/gilyon/snes-tests), and
-PeterLemon's `CPU*.sfc` and `SPC700*.sfc` files, flat, in `peterlemon/` (from
-CPUTest/CPU and CPUTest/SPC700 in github.com/PeterLemon/SNES). blargg's SNES APU tests (`spc_smp.sfc`, `spc_timer.sfc`,
-`spc_mem_access_times.sfc`, `spc_dsp6.sfc`) go in `blargg/`. PeterLemon's PPU
-demos go, flat, in `peterlemon/ppu/` (the `.sfc` files from PPU/ in his
-repository, and Games/MonsterFarmJump): their pictures are checked by CRC.
-With `dsp1b.rom` (the DSP-1's firmware, which Nemu does not include) in
-`snes/tests/firmware/`, `snes_dsp1_test` runs the chip's own program.
-PeterLemon's Super FX tests (his `CHIP/GSU` folder: the `GSUTest` ROMs and
-the 2/4/8BPP demos) go, flat, in `peterlemon/gsu/`.
-undisbeliever's snes-test-roms (build them with their `make`, which needs the
-bass-untech submodule) go, flat, in `undisbeliever/` (the `.sfc` files from
-`bin/`); the ones CMakeLists.txt names are checked the same way.
+Nukora does not come with any games. Please play the ones you actually own.
 
-`snes_spc_play music.spc [seconds] [out.wav]` (an .spc file, or a ROM, which
-runs the whole console) writes a 32040 Hz stereo WAV. `snes_frame_check
-game.sfc --frames N --png out.png` saves the picture after N frames.
+## What you get
 
-## Play a game in the Qt shell (needs Qt 6.4+ with the Qt SVG module; SDL2 for sound and gamepads)
-```
-cmake -B build -DNEMU_BUILD_QT=ON -DCMAKE_PREFIX_PATH="C:/Qt/6.12.1/msvc2022_64"
-cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
-build\frontend\qt\Release\nemu-qt.exe [path\to\game.nes]
-```
-After updating the sources, configure first (`cmake -B build`), then build:
-with `--parallel`, a build that has to re-run CMake itself may run it in several
-projects at once, which can fail with "MSB8066 Custom build for ...CMakeLists.txt"
-(running the build again gets past it).
+- **A game library.** Point Nukora at your game folders. It lists your games
+  with the time you've played and when you last played, and can download their
+  real names and box art. You can search the games, sort them, favorite them and hide them.
+- **Save states** with a picture of the moment, screenshots, and
+  battery saves that just work, including cartridges with a clock.
+- **RetroAchievements.** Sign in, and achievements pop up as you earn them while playing.
+- **Cheats** (Game Genie, Pro Action Replay and RAM codes) and mods (IPS
+  and BPS patches which are applied in order; the game file itself is never changed).
+- **Keyboard and gamepad** controls you can remap, fullscreen, integer
+  scaling, the original TV pixel shape and other smoothing options.
 
-Qt SVG draws the controllers on the Controls page. It normally comes with the
-Qt kit; if CMake reports `Qt6Svg` missing, add "Qt SVG" for the kit in the Qt
-Maintenance Tool.
+## Getting started
 
-Build speed: `--parallel` builds several projects at once, and each project
-compiles its files in parallel (/MP). A rebuild after changes only recompiles
-what changed: there is no need to delete `build\` (only when CMake options
-change in ways it cannot follow). `-DNEMU_BUILD_TESTS=OFF` skips the ~30 test
-programs for a build that is only for playing. The first build compiles SDL from
-source (~300 files); with SDL installed (vcpkg) CMake uses it instead.
-One window with menus (File, Emulation, View, Help). It opens on the **game
-library**: add the folders with your games (File > Add a game folder..., or the
-"Folders..." button) and Nemu lists them with a snapshot, the time played and
-when you last played. Search (Ctrl+F), sort by name, last played, time played or
-recently added, star favorites (they come first), hide games you do not want to
-see (right-click). Enter or a double-click plays; Ctrl+L returns to the library.
-A game opened with Ctrl+O or dropped on the window joins the list too. Games are
-recognized by content, so renaming or moving a file keeps its play time.
+Downloads you can immediately run are coming with v0.5.0. Until then, Nukora has to be
+built from source: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Saves, states, screenshots, snapshots, the library and settings all live in one
-data folder: `%APPDATA%\Nemu` on Windows (`~/.local/share/Nemu` on Linux),
-in `saves\<system>\`, `states\<system>\` and `screenshots\<system>\`. The
-first time a game is played, its old `.sav` and state files from beside the ROM
-are copied in (the originals are left alone). `--data-dir DIR` uses another folder.
+1. Start Nukora and add the folders where your games are (**File > Add a game
+   folder...**).
+2. Double-click a game to play. **Ctrl+L** brings you back to the library.
+3. Change the picture, sound and controls in **File > Settings...**.
 
-With "Download game names and box art" on (Settings > Library), Nemu
-recognizes your games with libretro's game database and shows their box art.
-In a game, Emulation > Cheats... takes Game Genie codes (SXIOPO) or RAM codes
-(0075:09), Emulation > Mods... (or right-click in the library) applies IPS/BPS
-patches in order, and Emulation > Achievements... lists RetroAchievements once
-you sign in under Settings > Achievements (softcore; achievements are off while
-mods are on). Earned achievements appear as a card with their badge, and in
-the library row of their game. The Screenshots tab (next to Library) shows
-every screenshot; click one to copy it, open its folder or delete it.
+### Games that need a firmware file
 
-To use your own application icon: `python tools/make_icon.py your_icon.png`
-(a square PNG, 256x256 or more), then rebuild.
+A few cartridges contain a small processor running its own program, which
+Nukora runs too. That program (the firmware) isn't included: copy it from a
+cartridge you own, and put the file in the `firmware` folder inside Nukora's
+data folder (see below). If a file is missing, Nukora is going to tell you which one.
 
-The keys are those of the table below, except that Esc only leaves fullscreen
-and Ctrl+Q quits. File > Settings... (Ctrl+,) changes the picture (whole-pixel
-scaling, the NES's 8:7 TV pixel shape, smooth pixels), the volume, and the
-controls: click a cell, press a key or gamepad button. All settings are kept
-in `settings.ini` in the data folder. On Windows the build copies Qt's DLLs, plugins and QML modules
-beside `nemu-qt.exe` (windeployqt), so it starts from Explorer. Options:
-`--fullscreen`, `--stretch`, `--mute`, `--set ID=N`, `--no-pace`, `--data-dir DIR`,
-`--help`. Add `-DNEMU_BUILD_FRONTEND=ON` to build the SDL program below as well.
-(`--target nemu_qt` builds only the program, not its tests; ctest then reports
-those as "Not Run".)
+| File | Games |
+|---|---|
+| `dsp1b.rom` | Pilotwings, Super Mario Kart and other DSP-1 games |
+| `dsp2.rom`, `dsp3.rom`, `dsp4.rom` | Dungeon Master, SD Gundam GX, Top Gear 3000 |
+| `cx4.rom` | Mega Man X2, Mega Man X3 |
+| `st010.rom` | F1 ROC II: Race of Champions |
+| `st011.rom` | Hayazashi Nidan Morita Shougi |
 
-## Play a game in the SDL program (needs SDL2)
-```
-cmake -B build -DNEMU_BUILD_FRONTEND=ON
-cmake --build build --config Release --parallel --target nemu
-build\Release\nemu.exe path\to\game.nes        (or drop a .nes file on the window)
-```
-The first configure downloads and builds SDL2 unless it is already installed
-(vcpkg works too). Supported mappers: 0, 1, 2, 3, 4, 7, 9, 10, 11, 28, 34, 66,
-69, 78, 118, 180, which covers most of the licensed library (not MMC5 or the
-Konami VRC boards). Battery saves, states and screenshots go to the same data
-folder as the Qt shell's (`--data-dir DIR` to change it).
-A patch named like the game (`game.bps` or `game.ips` beside `game.nes`) is
-applied when the game loads; the game file itself is never changed.
-Sound is on by default (M mutes, `--mute` starts muted; silent while
-fast-forwarding).
-If the frontend fails to configure, the emulator core and all tests are unaffected:
-just leave `NEMU_BUILD_FRONTEND` off.
+### Where your files are kept
 
-| | keyboard | gamepad |
+Saves, save states, screenshots, the library and your settings all live under
+one folder:
+
+- Windows: `%APPDATA%\Nukora` (Win+R)
+- Linux: `~/.local/share/Nukora`
+
+If you used Nukora under its working title, *Nemu*, your old folder is moved
+to the new place the first time you start it, so you can keep everything.
+
+## Controls
+
+| | Keyboard | Gamepad |
 |---|---|---|
-| D-pad | arrows / WASD | D-pad / left stick |
-| A / B | X / Z (also V / C) | east,north / south,west |
+| D-pad | Arrows / WASD | D-pad / left stick |
+| A / B | X / Z (also V / C) | East, north / south, west |
 | Start / Select | Enter / Right Shift | Start / Back |
 | Pause / Reset | P / R | |
 | Mute | M | |
-| Save / load state | F5 / F8 (slot 1-4: keys 1-4) | |
-| Fast-forward | hold Tab | |
-| Fullscreen / screenshot (.png) | F11 / F12 | |
-| Quit | Esc | |
+| Save / load state | F5 / F8 (slots 1-4: keys 1-4) | |
+| Fast-forward | Hold Tab | |
+| Fullscreen / screenshot | F11 / F12 | |
+| Leave fullscreen / quit | Esc / Ctrl+Q | |
 
-Options: `--scale N`, `--fullscreen`, `--stretch`, `--no-pace`, `--mute`, `--data-dir DIR`,
-`--set ID=N` (a core option, e.g. `--set mmc3_irq=1`), `--threaded` (run the
-console on its own thread; experimental), `--help`.
+Every key and button can be changed in **File > Settings... > Controls**.
+
+## Roadmap
+
+| Version | What's in it |
+|---|---|
+| **v0.5.0** | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads |
+| v0.6.0 | Game Boy and Game Boy Color |
+| v0.7.0 | A complete visual overhaul of the application; the Super Game Boy and a race mode for speedrunning |
+| v0.8.0 | Game Boy Advance |
+| v0.9.0 | Polish; website and donation page (nothing is gatekept behind a paywall) |
+| **v1.0** | Nintendo 64; more polish and the bugs you report |
+
+Speedrunning is going to be a big part of the whole thing: input recording, runs that replay exactly the same on any computer, and a race mode, so that contests can be run in complete fairness in Nukora.
+
+## Contributing
+
+Building Nukora, running its test suite and the test ROMs it uses are all
+described in [CONTRIBUTING.md](CONTRIBUTING.md). How each part of the
+emulation works, and why, is in [NOTES.md](NOTES.md).
 
 ## License
+
 Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).

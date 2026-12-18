@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -38,8 +38,8 @@ void handler(QtMsgType type, const QMessageLogContext& context, const QString& m
 
 QString install_log_file(const QString& data_dir) {
   QDir().mkpath(data_dir);
-  const QString path = QDir(data_dir).filePath("nemu.log");
-  const QString old = QDir(data_dir).filePath("nemu.old.log");
+  const QString path = QDir(data_dir).filePath("nukora.log");
+  const QString old = QDir(data_dir).filePath("nukora.old.log");
   QFile::remove(old);
   QFile::rename(path, old);
   auto* file = new QFile(path);  // (lives as long as the program)

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -30,7 +30,7 @@ namespace emu::snes {
 // ($2226-$2228) is not applied, as in bsnes; I-RAM's ($2229-$222A) is.
 //
 // References: fullsnes (registers, maps), bsnes (behaviour of the details).
-// Nemu's own code.
+// Nukora's own code.
 class Sa1 final : public W65816::Bus {
  public:
   Sa1(const std::vector<u8>& rom, std::vector<u8>& bwram) : rom_(rom), bwram_(bwram), core_(*this) {}

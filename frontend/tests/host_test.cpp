@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -35,7 +35,7 @@ struct Env {
   fs::path dir;
   CoreRegistry cores;
   Env() {
-    dir = fs::temp_directory_path() / ("nemu_host_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    dir = fs::temp_directory_path() / ("nukora_host_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir);
     register_cores(cores);
   }
@@ -55,7 +55,7 @@ struct Env {
 };
 
 std::vector<u8> test_game(u8 version = 1) {
-  std::vector<u8> g = {'N', 'E', 'M', 'U', 'T', 'E', 'S', 'T', version, 0, 0, 0, 0, 0, 0, 0, 9, 8, 7};
+  std::vector<u8> g = {'N', 'U', 'K', 'O', 'T', 'E', 'S', 'T', version, 0, 0, 0, 0, 0, 0, 0, 9, 8, 7};
   return g;
 }
 
@@ -256,7 +256,7 @@ int main(int, char**) {
     env.write("same.state1", {1, 2, 3, 4});  // an old, headerless state
     r.platform.tap(Key::F8);
     r.app.step();
-    CHECK(contains(r.platform.title, "not a Nemu save state"));
+    CHECK(contains(r.platform.title, "not a Nukora save state"));
     CHECK(r.app.load_rom(same_t));
     r.platform.tap(Key::F5);
     r.app.step();

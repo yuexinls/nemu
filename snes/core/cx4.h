@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -26,7 +26,7 @@ namespace emu::snes {
 // registers. LoROM ROM; battery RAM at $70-$77 (the cartridge's).
 //
 // Behaviour after bsnes (byuu's HG51B, from Overload's and others' work);
-// Nemu's own code. Timing: one instruction a clock plus branch, bus and wait
+// Nukora's own code. Timing: one instruction a clock plus branch, bus and wait
 // states; the SNES's reads of ROM while the chip has the bus are not held
 // off (only the vectors switch).
 class Cx4 {

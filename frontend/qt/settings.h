@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -15,7 +15,7 @@ namespace emu::frontend {
 
 // The shell's remembered choices (window size, scaling, sound, slot, the
 // library's sort and filters), in <data_dir>/settings.ini next to the rest of
-// Nemu's files rather than in the registry. QML reads and writes by key.
+// Nukora's files rather than in the registry. QML reads and writes by key.
 class Settings : public QObject {
   Q_OBJECT
   QML_ELEMENT

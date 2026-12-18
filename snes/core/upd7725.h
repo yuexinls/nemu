@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -15,7 +15,7 @@
 namespace emu::snes {
 
 // The NEC uPD7725 (uPD77C25): the DSP-1, DSP-2, DSP-3 and DSP-4 chips are
-// this signal processor with different firmware in its masked ROMs. Nemu runs
+// this signal processor with different firmware in its masked ROMs. Nukora runs
 // the firmware itself (supplied by the player: 2048 24-bit program words and
 // 1024 16-bit data words, 8 KiB, little-endian, as dumped).
 //
@@ -35,7 +35,7 @@ namespace emu::snes {
 //
 // References: the uPD7725 data sheet's instruction set; bsnes/higan and
 // Mesen2 for the flag details (OV1/S1) and the boards' address maps; bsnes'
-// uPD96050 (read as documentation) for that chip's addressing. Nemu's own
+// uPD96050 (read as documentation) for that chip's addressing. Nukora's own
 // code.
 class Upd7725 {
  public:

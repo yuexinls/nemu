@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -140,7 +140,7 @@ void App::update_title(u64 now, u64 frames) {
     fps_frames_ = 0;
     fps_window_start_ = now;
   }
-  std::string title = "Nemu";
+  std::string title = "Nukora";
   if (has_rom()) title += " - " + session_.game_name();
   else title += " - drop a ROM on the window";
   if (now < message_until_ns_) {

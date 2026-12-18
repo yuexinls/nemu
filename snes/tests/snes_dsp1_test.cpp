@@ -1,11 +1,11 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // The uPD7725 running the DSP-1B's own firmware (given on the command line;
-// not part of Nemu), driven the way games drive it: a command byte, then
+// not part of Nukora), driven the way games drive it: a command byte, then
 // 16-bit parameters, each byte when SR's RQM says the chip is ready, then
 // the results. Commands with exact answers: multiply (0x00), sine/cosine
 // (0x04: the quarter angles), and the radius (0x08: x^2 + y^2 + z^2, doubled).

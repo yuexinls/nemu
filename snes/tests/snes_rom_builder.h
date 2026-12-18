@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -18,7 +18,7 @@ struct RomBuilder {
   std::vector<u8> rom = std::vector<u8>(0x20000, 0x00);
   u32 at = 0;  // ROM offset of the next byte
   explicit RomBuilder(bool fast = false, u8 country = 0x01) {
-    const char title[] = "NEMU SYSTEM TEST     ";
+    const char title[] = "NUKORA SYSTEM TEST   ";
     for (int i = 0; i < 21; ++i) rom[0x7FC0 + i] = u8(title[i]);
     rom[0x7FD5] = fast ? 0x30 : 0x20;
     rom[0x7FD7] = 0x07;  // 128 KiB

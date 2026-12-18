@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -11,7 +11,7 @@
 //   same 320x240 (or alternating every second), an analog stick on port 1, a
 //   port 2 that can hold a digital pad or nothing, two battery-backed memories
 //   ("sav" and "eep") and a plain work RAM, and an option.
-// Game files: "NEMUTEST" + version byte (1) + 7 reserved bytes, then any data
+// Game files: "NUKOTEST" + version byte (1) + 7 reserved bytes, then any data
 // (it seeds the background pattern). Extension ".ntest".
 //
 // What it does: a cursor moves with the stick (or the D-pad standing in for

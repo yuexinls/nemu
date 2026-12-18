@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -12,7 +12,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
-import Nemu
+import Nukora
 
 ApplicationWindow {
     id: window
@@ -37,7 +37,7 @@ ApplicationWindow {
     visible: true
     color: "black"
     title: {
-        let t = backend.hasGame ? "Nemu - " + backend.gameName : (games ? "Nemu - Library" : "Nemu")
+        let t = backend.hasGame ? "Nukora - " + backend.gameName : (games ? "Nukora - Library" : "Nukora")
         if (backend.paused) t += " [paused]"
         else if (backend.fastForward) t += " [fast-forward]"
         else if (backend.hasGame && backend.fps > 0) t += " - " + backend.fps.toFixed(1) + " fps"
@@ -192,7 +192,7 @@ ApplicationWindow {
             onClosed: window.refocus()
             MenuItem { text: qsTr("&Controls..."); onTriggered: controlsDialog.open() }
             MenuItem { text: qsTr("C&redits..."); onTriggered: creditsDialog.open() }
-            MenuItem { text: qsTr("&About Nemu..."); onTriggered: aboutDialog.open() }
+            MenuItem { text: qsTr("&About Nukora..."); onTriggered: aboutDialog.open() }
         }
     }
 
@@ -465,7 +465,7 @@ ApplicationWindow {
 
     MessageDialog {
         id: errorDialog
-        title: "Nemu"
+        title: "Nukora"
         buttons: MessageDialog.Ok
         onAccepted: window.refocus()
     }
@@ -508,15 +508,15 @@ ApplicationWindow {
 
     Dialog {
         id: aboutDialog
-        title: qsTr("About Nemu")
+        title: qsTr("About Nukora")
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Close
         onClosed: window.refocus()
         Label {
-            text: qsTr("Nemu - an accuracy-first emulator for Nintendo consoles.\n" +
+            text: qsTr("Nukora - an accuracy-first emulator for Nintendo consoles.\n" +
                        "Licensed under the Mozilla Public License 2.0.\n\n" +
-                       "Thank you for being part of Nemu! 🩷")
+                       "Thank you for being part of Nukora! 🩷")
         }
     }
 }

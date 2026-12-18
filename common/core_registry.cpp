@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -40,7 +40,7 @@ const CoreEntry* CoreRegistry::detect(const u8* data, size_t size, const std::st
     std::string known;
     for (const auto& c : cores_)
       for (const auto& e : c.info.extensions) known += (known.empty() ? "." : ", .") + e;
-    error = "not a game file Nemu recognizes" + (known.empty() ? std::string() : " (it knows " + known + ")");
+    error = "not a game file Nukora recognizes" + (known.empty() ? std::string() : " (it knows " + known + ")");
   }
   return best;
 }

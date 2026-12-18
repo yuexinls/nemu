@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -29,7 +29,7 @@ namespace emu::snes {
 // time. The core never reads the host's clock: it is given a time at load.
 // The clock is battery-backed: file() is its state for the frontend's .rtc,
 // with the time (host seconds) it was written, so the clock goes on counting
-// while Nemu is closed. Nemu's own code, behaviour after bsnes.
+// while Nukora is closed. Nukora's own code, behaviour after bsnes.
 class EpsonRtc {
  public:
   static constexpr size_t kFileSize = 64;

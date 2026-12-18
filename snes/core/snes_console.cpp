@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -106,7 +106,7 @@ bool SnesConsole::load(const u8* data, size_t size, std::string& error) {
     if (probe.has_coprocessor() && !probe.super_fx() && !probe.nec_dsp() && !probe.sa1() && !probe.sdd1() &&
         !probe.spc7110() && !probe.obc1() && !probe.cx4() &&
         !probe.st01x()) {  // (Super FX M20, DSP-1-4 M21, SA-1 M22, S-DD1 M23, SPC7110 M24, OBC-1 M25, CX4 M26, ST010/011 M27)
-      error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nemu does not run yet";
+      error = "this game needs the " + coprocessor_name(probe) + " chip of its cartridge, which Nukora does not run yet";
       return false;
     }
   }

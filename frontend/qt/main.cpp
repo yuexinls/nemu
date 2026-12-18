@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -30,19 +30,19 @@
 #include "frontend/sdl/sdl_audio.h"
 #include "frontend/sdl/sdl_gamepads.h"
 
-Q_IMPORT_QML_PLUGIN(NemuPlugin)  // the static QML module "Nemu"
+Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML module "Nukora"
 
 using namespace emu::frontend;
 using emu::CoreRegistry;
 
 int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
-  QGuiApplication::setApplicationName("Nemu");
-  QGuiApplication::setWindowIcon(QIcon(":/qt/qml/Nemu/icons/nemu.png"));  // (the .exe's own icon: nemu.rc)  // (no organization: QStandardPaths would add a folder level)
+  QGuiApplication::setApplicationName("Nukora");
+  QGuiApplication::setWindowIcon(QIcon(":/qt/qml/Nukora/icons/nukora.png"));  // (the .exe's own icon: nukora.rc)  // (no organization: QStandardPaths would add a folder level)
   if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("Fusion");
 
   QCommandLineParser parser;
-  parser.setApplicationDescription("Nemu - an accuracy-first emulator for Nintendo consoles");
+  parser.setApplicationDescription("Nukora - an accuracy-first emulator for Nintendo consoles");
   parser.addHelpOption();
   const QCommandLineOption fullscreen("fullscreen", "Start in fullscreen.");
   const QCommandLineOption stretch("stretch", "Fill the window instead of whole-pixel scaling.");
@@ -50,20 +50,23 @@ int main(int argc, char** argv) {
   const QCommandLineOption no_pace("no-pace", "Run as fast as possible.");
   const QCommandLineOption set("set", "Core option ID to choice N, e.g. --set mmc3_irq=1.", "ID=N");
   const QCommandLineOption data_dir_opt("data-dir",
-                                        "Where Nemu keeps saves, states, screenshots, the library and settings "
-                                        "(default: %APPDATA%\\Nemu on Windows, ~/.local/share/Nemu on Linux).",
+                                        "Where Nukora keeps saves, states, screenshots, the library and settings "
+                                        "(default: %APPDATA%\\Nukora on Windows, ~/.local/share/Nukora on Linux).",
                                         "DIR");
   parser.addOptions({fullscreen, stretch, mute, no_pace, set, data_dir_opt});
   parser.addPositionalArgument("game", "The game to start (optional).");
   parser.process(app);
 
   QString data_dir = parser.value(data_dir_opt);
-  if (data_dir.isEmpty()) data_dir = QString::fromStdString(default_data_dir());
-  if (data_dir.isEmpty()) data_dir = QDir::current().filePath("nemu-data");  // (no home folder at all)
+  std::string adopt_note;
+  if (data_dir.isEmpty())  // (the default folder; a pre-rename "Nemu" one moves to it)
+    data_dir = QString::fromStdString(adopt_legacy_data_dir(default_data_dir(), adopt_note));
+  if (data_dir.isEmpty()) data_dir = QDir::current().filePath("nukora-data");  // (no home folder at all)
   data_dir = QDir::cleanPath(QDir(data_dir).absolutePath());
   install_log_file(data_dir);
+  if (!adopt_note.empty()) qInfo("data folder: %s", adopt_note.c_str());
   QDir(data_dir).mkpath("firmware");  // (where the player puts chip firmware: dsp1b.rom...)
-  qInfo("Nemu %s, data in %s", Achievements::kVersion, qPrintable(data_dir));
+  qInfo("Nukora %s, data in %s", Achievements::kVersion, qPrintable(data_dir));
   Settings settings(QDir(data_dir).filePath("settings.ini"));
 
   Backend::Options options;
@@ -111,7 +114,7 @@ int main(int argc, char** argv) {
   metadata.setEnabled(settings.boolValue("library/downloadArt", true));
   if (library_ok) {
     backend.setLibrary(&library);
-    library.rescan();  // games added or removed while Nemu was closed
+    library.rescan();  // games added or removed while Nukora was closed
   }
 
   QQmlApplicationEngine engine;  // after the backend: destroyed before it
@@ -126,7 +129,7 @@ int main(int argc, char** argv) {
                                {"libraryError", library_error},
                                {"startFullscreen", parser.isSet(fullscreen)},
                                {"integerScale", !parser.isSet(stretch)}});
-  engine.load(QUrl("qrc:/qt/qml/Nemu/Main.qml"));
+  engine.load(QUrl("qrc:/qt/qml/Nukora/Main.qml"));
   if (engine.rootObjects().isEmpty()) return 1;
 
   const QStringList args = parser.positionalArguments();

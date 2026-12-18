@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -124,7 +124,7 @@ class Library : public QObject {
   Q_INVOKABLE QString addModUrl(const QString& hash, const QUrl& url) { return addMod(hash, url.toLocalFile()); }
   Q_INVOKABLE void setModEnabled(qint64 id, bool on);
   Q_INVOKABLE void moveMod(qint64 id, int delta);  // -1 earlier, +1 later
-  Q_INVOKABLE void removeMod(qint64 id);           // and deletes Nemu's copy
+  Q_INVOKABLE void removeMod(qint64 id);           // and deletes Nukora's copy
 
   // RetroAchievements' list for a game as last seen in play (Achievements::
   // achievementList()'s form), so the library shows it with no game running.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -24,7 +24,7 @@ using testcore::TestConsole;
 namespace {
 
 void load(TestConsole& c) {
-  std::vector<u8> g = {'N', 'E', 'M', 'U', 'T', 'E', 'S', 'T', 1, 0, 0, 0, 0, 0, 0, 0, 0};
+  std::vector<u8> g = {'N', 'U', 'K', 'O', 'T', 'E', 'S', 'T', 1, 0, 0, 0, 0, 0, 0, 0, 0};
   std::string err;
   c.load(g.data(), g.size(), err);
 }

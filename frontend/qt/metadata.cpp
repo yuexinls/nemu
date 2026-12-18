@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -32,7 +32,7 @@ QUrl join(const QString& base, const QStringList& segments) {
 
 QNetworkRequest request(const QUrl& url) {
   QNetworkRequest r(url);
-  r.setHeader(QNetworkRequest::UserAgentHeader, "Nemu/0.13");
+  r.setHeader(QNetworkRequest::UserAgentHeader, "Nukora/0.13");
   r.setTransferTimeout(30000);
   return r;
 }

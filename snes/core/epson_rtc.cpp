@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -374,7 +374,7 @@ void EpsonRtc::apply_file_if_changed() {
     for (size_t i = 0; i < sizeof(kMask); ++i) *fields[i] = f[5 + i] & kMask[i];
     u64 saved = 0;
     for (int i = 0; i < 8; ++i) saved |= u64(f[40 + i]) << (8 * i);
-    // The time that went by while Nemu was closed (days at a time, then seconds).
+    // The time that went by while Nukora was closed (days at a time, then seconds).
     s64 gone = host_seconds() - s64(saved);
     if (gone > 0 && !s_.pause && !s_.stop) {
       if (gone > s64(200) * 366 * 86400) gone = s64(200) * 366 * 86400;

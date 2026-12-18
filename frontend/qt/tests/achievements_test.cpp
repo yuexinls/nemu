@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -82,7 +82,7 @@ bool wait_for(F f, int ms = 5000) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
-  CHECK(QRegularExpression(R"(^Nemu/\d+\.\d+\.\d+ \(.+\) nes/\d+\.\d+\.\d+$)").match(Achievements::userAgent()).hasMatch());
+  CHECK(QRegularExpression(R"(^Nukora/\d+\.\d+\.\d+ \(.+\) nes/\d+\.\d+\.\d+$)").match(Achievements::userAgent()).hasMatch());
   if (argc < 2) return test_exit_code("achievements_test");
 
   FakeServer server;
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
   CHECK(!a.busy());
 
   // A game: the real NES core and a Session calling doFrame after each frame.
-  const std::string game = (std::filesystem::temp_directory_path() / "nemu_ach_test.nes").string();
+  const std::string game = (std::filesystem::temp_directory_path() / "nukora_ach_test.nes").string();
   std::filesystem::copy_file(argv[1], game, std::filesystem::copy_options::overwrite_existing);
   AudioOutput silent;
   nes::Nes con;

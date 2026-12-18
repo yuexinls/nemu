@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -12,14 +12,14 @@ namespace emu::frontend {
 
 namespace {
 
-#define NEMU_ID(name, label) #name,
-#define NEMU_LABEL(name, label) label,
-constexpr std::array<const char*, static_cast<size_t>(Key::Count_)> kKeyIds = {NEMU_KEYS(NEMU_ID)};
-constexpr std::array<const char*, static_cast<size_t>(Key::Count_)> kKeyLabels = {NEMU_KEYS(NEMU_LABEL)};
-constexpr std::array<const char*, static_cast<size_t>(PadButton::Count_)> kPadIds = {NEMU_PAD_BUTTONS(NEMU_ID)};
-constexpr std::array<const char*, static_cast<size_t>(PadButton::Count_)> kPadLabels = {NEMU_PAD_BUTTONS(NEMU_LABEL)};
-#undef NEMU_ID
-#undef NEMU_LABEL
+#define NUKORA_ID(name, label) #name,
+#define NUKORA_LABEL(name, label) label,
+constexpr std::array<const char*, static_cast<size_t>(Key::Count_)> kKeyIds = {NUKORA_KEYS(NUKORA_ID)};
+constexpr std::array<const char*, static_cast<size_t>(Key::Count_)> kKeyLabels = {NUKORA_KEYS(NUKORA_LABEL)};
+constexpr std::array<const char*, static_cast<size_t>(PadButton::Count_)> kPadIds = {NUKORA_PAD_BUTTONS(NUKORA_ID)};
+constexpr std::array<const char*, static_cast<size_t>(PadButton::Count_)> kPadLabels = {NUKORA_PAD_BUTTONS(NUKORA_LABEL)};
+#undef NUKORA_ID
+#undef NUKORA_LABEL
 
 template <typename E, size_t N>
 const char* lookup(const std::array<const char*, N>& table, E e) {

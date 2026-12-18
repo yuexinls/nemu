@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -110,7 +110,7 @@ struct AchievementsGlue {
       case RC_CLIENT_EVENT_RECONNECTED:
         text = "RetroAchievements reached again; unlocks sent";
         break;
-      case RC_CLIENT_EVENT_RESET:  // (only when hardcore is switched on, which Nemu never does)
+      case RC_CLIENT_EVENT_RESET:  // (only when hardcore is switched on, which Nukora never does)
       default:
         return;
     }
@@ -132,7 +132,7 @@ Achievements::Achievements(QObject* parent) : QObject(parent) {
   rc_client_set_event_handler(client_, &AchievementsGlue::eventHandler);
   rc_client_set_hardcore_enabled(client_, 0);
   rc_client_set_allow_background_memory_reads(client_, 0);  // memory only from doFrame (the emulation thread)
-  rc_client_enable_logging(client_, RC_CLIENT_LOG_LEVEL_INFO, &AchievementsGlue::logMessage);  // (to nemu.log)
+  rc_client_enable_logging(client_, RC_CLIENT_LOG_LEVEL_INFO, &AchievementsGlue::logMessage);  // (to nukora.log)
 }
 
 Achievements::~Achievements() {
@@ -144,7 +144,7 @@ void Achievements::setHost(const QString& host) { rc_client_set_host(client_, ho
 
 QString Achievements::userAgent() {
   // RetroAchievements' form: Name/version (OS version) core/version, then rcheevos' own clause.
-  return QString("Nemu/%1 (%2 %3) nes/%1").arg(kVersion, QSysInfo::productType(), QSysInfo::productVersion());
+  return QString("Nukora/%1 (%2 %3) nes/%1").arg(kVersion, QSysInfo::productType(), QSysInfo::productVersion());
 }
 
 void Achievements::send(const QString& url, const QByteArray& post, const QString& content_type, Done done) {
@@ -346,7 +346,7 @@ void Achievements::updateProgress() {
   emit userChanged();  // (the score moved)
 }
 
-// Every achievement of the game and its state, to nemu.log: when one does not
+// Every achievement of the game and its state, to nukora.log: when one does not
 // unlock, this says whether it was already unlocked, active, or disabled.
 void Achievements::logAchievements() const {
   rc_client_achievement_list_t* list =

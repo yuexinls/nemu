@@ -1,10 +1,11 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Save-state file header and core registry.
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -43,7 +44,12 @@ int main(int, char**) {
     auto bad = file;
     bad[0] = 'X';
     CHECK(!read_state_file(bad, h, out, err));
-    CHECK(err.find("not a Nemu") != std::string::npos);
+    CHECK(err.find("not a Nukora") != std::string::npos);
+    CHECK(std::memcmp(file.data(), "NUKOSTAT", 8) == 0);
+    auto legacy = file;  // a state saved under the working title, Nemu: still read
+    std::memcpy(legacy.data(), "NEMUSTAT", 8);
+    CHECK(read_state_file(legacy, h, out, err));
+    CHECK(out == payload);
     const auto blank = write_state_file("test", 0, VideoFrame{}, payload);  // no picture: no thumbnail
     CHECK(read_state_file(blank, h, out, err));
     CHECK_EQ(h.thumb_w, 0);

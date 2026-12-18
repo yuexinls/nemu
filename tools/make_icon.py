@@ -1,16 +1,16 @@
-# Copyright (c) 2026 Nemu
+# Copyright (c) 2026 Nukora
 # This Source Code Form is subject to the terms of the
 # Mozilla Public License, v. 2.0.
 # If a copy of the MPL was not distributed with this file,
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Nemu's application icon from one square PNG (256x256 or larger, transparent
+"""Nukora's application icon from one square PNG (256x256 or larger, transparent
 background welcome):
 
     python tools/make_icon.py my_icon.png
 
-writes frontend/qt/icons/nemu.png (256x256, the window icon) and
-frontend/qt/icons/nemu.ico (16 to 256 px, the .exe icon on Windows).
+writes frontend/qt/icons/nukora.png (256x256, the window icon) and
+frontend/qt/icons/nukora.ico (16 to 256 px, the .exe icon on Windows).
 Without an argument it draws the stand-in icon. Needs Pillow (pip install pillow)."""
 import os
 import sys
@@ -47,8 +47,8 @@ def main():
         square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
         img = square
     os.makedirs(OUT, exist_ok=True)
-    img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "nemu.png"))
-    img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "nemu.ico"), sizes=[(n, n) for n in SIZES])
+    img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "nukora.png"))
+    img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, "nukora.ico"), sizes=[(n, n) for n in SIZES])
     print("wrote", os.path.normpath(OUT))
 
 

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -13,7 +13,8 @@ namespace emu {
 
 namespace {
 
-constexpr char kMagic[8] = {'N', 'E', 'M', 'U', 'S', 'T', 'A', 'T'};
+constexpr char kMagic[8] = {'N', 'U', 'K', 'O', 'S', 'T', 'A', 'T'};
+constexpr char kLegacyMagic[8] = {'N', 'E', 'M', 'U', 'S', 'T', 'A', 'T'};  // (states saved under the working title, Nemu)
 constexpr u32 kFormat = 1;
 
 void put(std::vector<u8>& out, u64 v, int bytes) {
@@ -75,15 +76,15 @@ std::vector<u8> write_state_file(const std::string& system_id, u64 unix_time, co
 
 bool read_state_file(const std::vector<u8>& file, StateHeader& header, std::vector<u8>& payload,
                      std::string& error) {
-  if (file.size() < 8 || std::memcmp(file.data(), kMagic, 8) != 0) {
-    error = "not a Nemu save state";
+  if (file.size() < 8 || (std::memcmp(file.data(), kMagic, 8) != 0 && std::memcmp(file.data(), kLegacyMagic, 8) != 0)) {
+    error = "not a Nukora save state";
     return false;
   }
   Reader r{file};
   r.pos = 8;
   const u64 format = r.get(4);
   if (r.ok && format != kFormat) {
-    error = "save state from a newer Nemu (file format " + std::to_string(format) + ")";
+    error = "save state from a newer Nukora (file format " + std::to_string(format) + ")";
     return false;
   }
   const size_t id_len = static_cast<size_t>(r.get(1));

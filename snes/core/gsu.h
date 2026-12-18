@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -26,7 +26,7 @@ namespace emu::snes {
 // ROM and RAM 5 / 6 master clocks).
 //
 // References: fullsnes (registers, opcodes, PLOT formats), bsnes' timing.
-// Nemu's own code.
+// Nukora's own code.
 class Gsu {
  public:
   Gsu(const std::vector<u8>& rom, std::vector<u8>& ram) : rom_(rom), ram_(ram) {}

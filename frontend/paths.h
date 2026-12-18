@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -23,11 +23,19 @@ inline std::string utf8_string(const std::filesystem::path& p) {
   return std::string(u.begin(), u.end());
 }
 
-// Where Nemu keeps its own files (saves, states, screenshots, the library):
-// NEMU_DATA_DIR if set; else %APPDATA%\Nemu on Windows,
-// ~/Library/Application Support/Nemu on macOS, $XDG_DATA_HOME/Nemu or
-// ~/.local/share/Nemu elsewhere (the same folders as Qt's AppDataLocation for
-// an application named "Nemu" with no organization). Empty if none is known.
+// Where Nukora keeps its own files (saves, states, screenshots, the library):
+// NUKORA_DATA_DIR if set; else %APPDATA%\Nukora on Windows,
+// ~/Library/Application Support/Nukora on macOS, $XDG_DATA_HOME/Nukora or
+// ~/.local/share/Nukora elsewhere (the same folders as Qt's AppDataLocation for
+// an application named "Nukora" with no organization). Empty if none is known.
 std::string default_data_dir();
+
+// The project was called Nemu until v0.5.0. If the default data folder does
+// not exist yet but the old one (the same place, named "Nemu") does, it is
+// moved to the new name, so saves, states, the library, settings and the
+// RetroAchievements login carry over. Returns the folder to use: the new one,
+// or the old one if it could not be moved (with `note` saying why). Only for
+// the default folder: one given by the player is used as it is.
+std::string adopt_legacy_data_dir(const std::string& data_dir, std::string& note);
 
 }  // namespace emu::frontend

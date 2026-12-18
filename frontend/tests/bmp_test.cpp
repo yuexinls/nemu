@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -16,7 +16,7 @@
 using namespace emu;
 
 int main(int, char**) {
-  const auto path = (std::filesystem::temp_directory_path() / "nemu_bmp_test.bmp").string();
+  const auto path = (std::filesystem::temp_directory_path() / "nukora_bmp_test.bmp").string();
   // 3x2 image: width 3 forces 3 bytes of row padding (9 -> 12).
   const u32 px[6] = {0xFF0000, 0x00FF00, 0x0000FF,   // top row: red green blue
                      0x112233, 0x445566, 0x778899};  // bottom row
@@ -50,6 +50,6 @@ int main(int, char**) {
 
   CHECK(!frontend::write_bmp(path, nullptr, 3, 2));
   CHECK(!frontend::write_bmp(path, px, 0, 2));
-  CHECK(!frontend::write_bmp("/nonexistent_dir_for_nemu/x.bmp", px, 3, 2));
+  CHECK(!frontend::write_bmp("/nonexistent_dir_for_nukora/x.bmp", px, 3, 2));
   return test_exit_code("bmp_test");
 }

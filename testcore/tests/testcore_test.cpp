@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -18,7 +18,7 @@ using testcore::TestConsole;
 namespace {
 
 std::vector<u8> game(const std::vector<u8>& data = {1, 2, 3}) {
-  std::vector<u8> g = {'N', 'E', 'M', 'U', 'T', 'E', 'S', 'T', 1, 0, 0, 0, 0, 0, 0, 0};
+  std::vector<u8> g = {'N', 'U', 'K', 'O', 'T', 'E', 'S', 'T', 1, 0, 0, 0, 0, 0, 0, 0};
   g.insert(g.end(), data.begin(), data.end());
   return g;
 }
@@ -42,7 +42,7 @@ int main(int, char**) {
     auto bad = g;
     bad[0] = 'X';
     CHECK(!c.load(bad.data(), bad.size(), err));
-    CHECK(err.find("NEMUTEST") != std::string::npos);
+    CHECK(err.find("NUKOTEST") != std::string::npos);
     auto v2 = g;
     v2[8] = 2;
     CHECK(!c.load(v2.data(), v2.size(), err));

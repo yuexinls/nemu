@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -24,7 +24,7 @@ namespace emu::snes {
 // at the step the hardware does, so a program that writes a register or a
 // sample mid-sample sees the chip's own timing. The schedule and the
 // per-stage work follow blargg's hardware research (his SPC_DSP notes and
-// spc_dsp6 test); this is Nemu's own implementation of them.
+// spc_dsp6 test); this is Nukora's own implementation of them.
 class Dsp {
  public:
   explicit Dsp(std::array<u8, 0x10000>& ram) : ram_(ram) {}

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -30,19 +30,45 @@ std::string env(const char* name) {
 
 }  // namespace
 
-std::string default_data_dir() {
-  if (std::string d = env("NEMU_DATA_DIR"); !d.empty()) return d;
+namespace {
+
+std::string data_dir_named(const std::string& name) {
 #if defined(_WIN32)
   const std::string base = env("APPDATA");
-  return base.empty() ? std::string() : utf8_string(utf8_path(base) / "Nemu");
+  return base.empty() ? std::string() : utf8_string(utf8_path(base) / utf8_path(name));
 #elif defined(__APPLE__)
   const std::string home = env("HOME");
-  return home.empty() ? std::string() : home + "/Library/Application Support/Nemu";
+  return home.empty() ? std::string() : home + "/Library/Application Support/" + name;
 #else
-  if (std::string x = env("XDG_DATA_HOME"); !x.empty()) return x + "/Nemu";
+  if (std::string x = env("XDG_DATA_HOME"); !x.empty()) return x + "/" + name;
   const std::string home = env("HOME");
-  return home.empty() ? std::string() : home + "/.local/share/Nemu";
+  return home.empty() ? std::string() : home + "/.local/share/" + name;
 #endif
+}
+
+}  // namespace
+
+std::string default_data_dir() {
+  if (std::string d = env("NUKORA_DATA_DIR"); !d.empty()) return d;
+  if (std::string d = env("NEMU_DATA_DIR"); !d.empty()) return d;  // (the working title's)
+  return data_dir_named("Nukora");
+}
+
+std::string adopt_legacy_data_dir(const std::string& data_dir, std::string& note) {
+  note.clear();
+  if (data_dir.empty() || data_dir != data_dir_named("Nukora")) return data_dir;
+  const std::string legacy = data_dir_named("Nemu");
+  std::error_code ec;
+  if (legacy.empty() || std::filesystem::exists(utf8_path(data_dir), ec) ||
+      !std::filesystem::is_directory(utf8_path(legacy), ec))
+    return data_dir;
+  std::filesystem::rename(utf8_path(legacy), utf8_path(data_dir), ec);
+  if (ec) {
+    note = "could not rename " + legacy + " to " + data_dir + " (" + ec.message() + "): using it where it is";
+    return legacy;
+  }
+  note = "moved " + legacy + " to " + data_dir + " (the project's new name)";
+  return data_dir;
 }
 
 }  // namespace emu::frontend

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nemu
+// Copyright (c) 2026 Nukora
 // This Source Code Form is subject to the terms of the
 // Mozilla Public License, v. 2.0.
 // If a copy of the MPL was not distributed with this file,
@@ -27,7 +27,7 @@ namespace emu::snes {
 // and snes9x use it): an input stream of Golomb-coded runs for eight bit
 // generators, a probability estimator with 32 contexts and a 33-state
 // evolution table, a context model over 2, 4 or 8 bitplanes (or 8-bit
-// pixels), and output as SNES tile bytes. Nemu's own code.
+// pixels), and output as SNES tile bytes. Nukora's own code.
 class Sdd1 {
  public:
   explicit Sdd1(const std::vector<u8>& rom) : rom_(rom) {}
