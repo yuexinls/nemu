@@ -1,6 +1,6 @@
 # Nukora
 
-Nukora is a completely free, open-source emulator for Nintendo consoles that focuses on accuracy above everything else: games should behave the way they do on real hardware, down to even the weirdest timing tricks some of them rely on. Every part of it is checked against test programs written for the original consoles.
+Nukora is a completely free, open-source emulator for Nintendo consoles that focuses on accuracy above everything else: games should behave the way they do on real hardware, down to even the weirdest timing tricks some of them rely on! Every part of it is checked against test programs written for the original consoles.
 
 The name blends three ideas: luck (運, *un*), fortune (福, *fuku*) and the sky
 (空, *sora*), a little bit of a nod to the usual reading of "Nintendo" (*leave luck to heaven*)
@@ -14,13 +14,13 @@ The name blends three ideas: luck (運, *un*), fortune (福, *fuku*) and the sky
 | Game Boy / Game Boy Color | Next (v0.6.0) |
 | Game Boy Advance, Nintendo 64 | Later (see the roadmap below) |
 
-Nukora does not come with any games. Please play the ones you actually own.
+Nukora does not come with any games. Please play the ones you actually own...
 
 ## What you get
 
 - **A game library.** Point Nukora at your game folders. It lists your games
   with the time you've played and when you last played, and can download their
-  real names and box art. You can search the games, sort them, favorite them and hide them.
+  real names and box art. You can search the games, sort them, favorite them, and hide them.
 - **Save states** with a picture of the moment, screenshots, and
   battery saves that just work, including cartridges with a clock.
 - **RetroAchievements.** Sign in, and achievements pop up as you earn them while playing.
@@ -37,7 +37,7 @@ built from source: see [CONTRIBUTING.md](CONTRIBUTING.md).
 1. Start Nukora and add the folders where your games are (**File > Add a game
    folder...**).
 2. Double-click a game to play. **Ctrl+L** brings you back to the library.
-3. Change the picture, sound and controls in **File > Settings...**.
+3. Change the picture, sound, and controls in **File > Settings...**.
 
 ### Games that need a firmware file
 
@@ -56,7 +56,7 @@ data folder (see below). If a file is missing, Nukora is going to tell you which
 
 ### Where your files are kept
 
-Saves, save states, screenshots, the library and your settings all live under
+Saves, save states, screenshots, the library, and your settings all live under
 one folder:
 
 - Windows: `%APPDATA%\Nukora` (Win+R)
@@ -96,7 +96,7 @@ Speedrunning is going to be a big part of the whole thing: input recording, runs
 
 ## Contributing
 
-Building Nukora, running its test suite and the test ROMs it uses are all
+Building Nukora, running its test suite, and the test ROMs it uses are all
 described in [CONTRIBUTING.md](CONTRIBUTING.md). How each part of the
 emulation works, and why, is in [NOTES.md](NOTES.md).
 
